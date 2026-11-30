@@ -10,15 +10,38 @@ export interface SurfaceEcologyOptions {
 
 /** 浮萍/浮叶/投食生态：一个独立场景层，水体只通过 layout/update 驱动它。 */
 export class SurfaceEcology {
-  readonly surface: any;
+  surface: any;
+  season: string;
+  private readonly opts: SurfaceEcologyOptions;
 
   constructor(opts: SurfaceEcologyOptions) {
-    this.surface = new Surface(opts.shared, {
-      season: opts.season ?? seasonNow(),
-      seed: opts.seed,
+    this.opts = opts;
+    this.season = opts.season ?? seasonNow();
+    this.surface = this.makeSurface();
+  }
+
+  private makeSurface(): any {
+    const surface = new Surface(this.opts.shared, {
+      season: this.season,
+      seed: this.opts.seed,
     });
-    opts.scene.add(this.surface.scene);
-    opts.shadowScene.add(this.surface.shadow);
+    this.opts.scene.add(surface.scene);
+    this.opts.shadowScene.add(surface.shadow);
+    return surface;
+  }
+
+  private dropSurface(): void {
+    try { this.opts.scene.remove(this.surface.scene); } catch { /* parent already gone */ }
+    try { this.opts.shadowScene.remove(this.surface.shadow); } catch { /* parent already gone */ }
+    this.surface.dispose?.();
+  }
+
+  /** 换季只换生态层，不重建水体、鱼群或渲染目标。 */
+  rebuild(season: string): void {
+    if (season === this.season) return;
+    this.dropSurface();
+    this.season = season;
+    this.surface = this.makeSurface();
   }
 
   get pads(): any[] {
@@ -68,5 +91,9 @@ export class SurfaceEcology {
 
   dropPellets(x: number, y: number, n: number, rippleFn: (x: number, y: number, a?: number) => void): void {
     this.surface.dropPellets(x, y, n, rippleFn);
+  }
+
+  dispose(): void {
+    this.dropSurface();
   }
 }

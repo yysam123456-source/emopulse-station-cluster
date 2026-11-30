@@ -1,6 +1,7 @@
 # Koi × MoYu 单 HTML 与钓鱼玩法评估
 
 > 2026-11-30 · 决策版
+> 状态：结论已落地；实施记录与验证见 `docs/KOI-ONE-POND-BUILD.md`。
 > 输入：现有 `/koi`、MoYu 素材/源码、微信公众号「像素垂钓」复盘文章。
 > 文章：`https://mp.weixin.qq.com/s/FK8Bw8y4andTL_t1RDZSzg`
 > 结论先行：**单 HTML 可以做，且是最优产品形态；但“单 HTML”不等于“单 canvas”。** 在现有舞台上，最优解是 **一个 HTML 文件、一个 URL、两个 canvas、任意时刻只有一个渲染器在跑**，而不是把 Paper 和 Garden 硬塞进同一个 GL 画布。

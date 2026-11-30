@@ -1,0 +1,33 @@
+<canvas id="garden" aria-hidden="true"></canvas>
+<div id="room-switch" role="tablist"></div>
+<div id="paper-season" role="group"></div>
+<button id="paper-name" type="button"><svg viewBox="0 0 32 18" aria-hidden="true"><path d="M2 9c5-7 13-8 18-4l4-5v18l-4-5c-5 4-13 3-18-4Z"/><circle cx="19" cy="7" r="1.1"/></svg><span></span></button>
+<div id="paper-snow" aria-hidden="true"></div>
+
+<div id="garden-shell" hidden>
+  <div id="garden-top">
+    <p id="garden-eyebrow"></p>
+    <h2 id="garden-title"></h2>
+    <p id="garden-sub"></p>
+  </div>
+  <div id="garden-status"></div>
+  <div id="garden-dock"></div>
+  <aside id="garden-panel" hidden>
+    <div id="garden-panel-head">
+      <div class="t"><p class="k" id="garden-panel-k"></p><h3 id="garden-panel-title"></h3></div>
+      <button class="x" id="garden-panel-close" type="button"></button>
+    </div>
+    <div id="garden-panel-body"></div>
+  </aside>
+  <div id="cast-hud" hidden></div>
+  <svg id="cast-layer" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+    <path id="cast-line" d=""></path>
+    <g id="cast-bobber"><circle class="b1" r="5.2"></circle><circle class="b2" cx="0" cy="-2.2" r="2.4"></circle></g>
+  </svg>
+  <div id="garden-toast" role="status"></div>
+  <div id="garden-loading"></div>
+</div>
+
+<dialog id="cast-card"></dialog>
+<dialog id="name-dialog"></dialog>
+<dialog id="paint-dialog"></dialog>

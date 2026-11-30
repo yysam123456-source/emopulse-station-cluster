@@ -10,7 +10,7 @@
 //   没有子域名、没有跨站跳转。
 //
 // ★ 零外部请求是硬要求，由 `tests/site-build.mjs` 断言（和 preview 一样：无 src/href/http）。
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
@@ -22,6 +22,10 @@ export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url
 
 /** 产物目录。 */
 export const DIST_DIR = path.join(REPO_ROOT, 'dist');
+
+/** /koi 的单 HTML 房间 DOM 与样式；图片全部由脚本注入，标记里不出现 src/href。 */
+const KOI_EXTRA = readFileSync(path.join(REPO_ROOT, 'sites', 'koi', 'garden-ui.html'), 'utf8');
+const KOI_CSS = readFileSync(path.join(REPO_ROOT, 'sites', 'koi', 'garden-ui.css'), 'utf8');
 
 /**
  * 四个站。
@@ -155,7 +159,7 @@ export const STATIONS = Object.freeze({
     // 原件自带纸/水彩/胶片 finish，不再叠 pixel-post：多一层暗角会把 real 压暗、把 ink 压冷。
     paperSheet: false,
     /** 停留 40s 后才出现的带走物；不是主 CTA，也不进 Esc 菜单。 */
-    extra: '<button id="keep" type="button" data-channel="ui" hidden>__KOI_KEEP__</button>',
+    extra: KOI_EXTRA + '<button id="keep" type="button" data-channel="ui" hidden>__KOI_KEEP__</button>',
     parts: [
       'paper-ink',
       'koi-pond',
@@ -660,6 +664,7 @@ export async function buildSite(options) {
     minify,
     legalComments: 'none',
     logLevel: 'silent',
+    define: station.slug === 'koi' ? { __KOI_ASSETS__: JSON.stringify(koiAssets()) } : {},
   });
   const script = bundled.outputFiles[0].text.trim();
   if (script.includes('</script')) {
@@ -679,7 +684,7 @@ export async function buildSite(options) {
     .replace('__SITE_STATION__', () => station.slug)
     .replace('__SITE_TITLE__', () => station.title)
     .replace('__SITE_META__', () => meta)
-    .replace('__SITE_STYLE__', () => STYLE)
+    .replace('__SITE_STYLE__', () => (station.slug === 'koi' ? STYLE + KOI_CSS : STYLE))
     .replace('__SITE_GL__', () => (hasGl ? GL_CANVAS : ''))
   .replace('__SITE_H1__', () => escapeHtml(COPY[station.slug === 'koi' ? 'koiPond' : station.slug].h1))
     .replace('__SITE_LEAD__', () => escapeHtml(station.lead))
@@ -743,6 +748,37 @@ function stationEntry(id) {
 
 /** preview 的零件登记表（与 preview 共用，避免两处维护）。 */
 const PART_ENTRY_REF = (await import('../stage/preview/build.mjs')).PART_ENTRY;
+
+/** `/koi` Garden 的运行时素材：全部转 data URL / base64，随单 HTML 内联。 */
+function koiAssets() {
+  const dir = path.join(REPO_ROOT, 'assets', 'koi-moyu');
+  const data = (mime, rel) => {
+    const file = path.join(dir, rel);
+    return `data:${mime};base64,${readFileSync(file).toString('base64')}`;
+  };
+  const b64 = (rel) => readFileSync(path.join(dir, rel)).toString('base64');
+  const seasons = ['spring', 'summer', 'autumn', 'winter'];
+  const web = {};
+  const thumbs = {};
+  for (const season of seasons) {
+    web[season] = data('image/webp', `web/pond-${season}-1920.webp`);
+    thumbs[season] = data('image/jpeg', `thumb/pond-${season}-thumb.jpg`);
+  }
+  return {
+    web,
+    thumbs,
+    sprites: {
+      lotus: data('image/png', 'sprites/lotus-original.png'),
+      flora: data('image/png', 'sprites/drifting-flora.png'),
+      floraJson: JSON.parse(readFileSync(path.join(dir, 'sprites', 'drifting-flora.json'), 'utf8')),
+    },
+    audio: {
+      lapping: b64('audio/pond-water.opus'),
+      leaves: b64('audio/leaves-wind.opus'),
+      bird: b64('audio/garden-bird.opus'),
+    },
+  };
+}
 
 /**
  * 构建全部站点 + 一张索引页（`dist/index.html`，列出四个路径）。

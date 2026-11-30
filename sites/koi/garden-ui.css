@@ -1,0 +1,171 @@
+/* /koi Garden room + One Cast + shared album.
+   All imagery is runtime-injected (data URLs), so the built markup stays free of
+   external references and the single-file contract keeps working. */
+
+#garden{position:fixed;inset:0;width:100%;height:100%;display:none;touch-action:none;background:#0b1211;z-index:1}
+body[data-room=garden] #stage,body[data-room=garden] #gl{display:none}
+body[data-room=garden] #garden{display:block}
+body[data-room=garden] #h1,body[data-room=garden] #lead,body[data-room=garden] #keep,body[data-room=garden] #paper-season,body[data-room=garden] #paper-name{display:none}
+body[data-room=paper] #garden-shell{display:none}
+
+#room-switch{position:fixed;left:50%;top:2.1vh;transform:translateX(-50%);z-index:9;display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(10,14,15,.58);border:1px solid rgba(231,239,228,.22);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 10px 30px rgba(0,0,0,.22)}
+#room-switch button{appearance:none;border:0;border-radius:999px;padding:.55em 1.15em;background:transparent;color:rgba(235,241,228,.7);font:500 11px/1 ui-monospace,Menlo,"PingFang SC",monospace;letter-spacing:.16em;cursor:pointer;min-height:30px}
+#room-switch button[aria-pressed=true]{background:rgba(244,240,224,.94);color:#24302b;box-shadow:0 1px 0 rgba(255,255,255,.8)}
+#room-switch button:focus-visible{outline:2px solid rgba(244,240,224,.9);outline-offset:2px}
+
+#garden-shell{position:fixed;inset:0;z-index:2;pointer-events:none}
+#garden-top{position:absolute;left:5vw;top:7vh;max-width:min(42vw,430px);color:#edf3e6;text-shadow:0 2px 18px rgba(0,0,0,.55)}
+#garden-shell::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(58% 62% at 6% 10%,rgba(4,10,9,.52),rgba(4,10,9,0) 72%),linear-gradient(90deg,rgba(5,12,11,.15),rgba(5,12,11,0) 36%),linear-gradient(0deg,rgba(5,12,11,.16),rgba(5,12,11,0) 26%)}
+#garden-eyebrow{margin:0 0 10px;font:10px/1 ui-monospace,Menlo,monospace;letter-spacing:.26em;text-transform:uppercase;color:rgba(236,242,222,.62)}
+#garden-title{margin:0;font:400 clamp(36px,5.2vw,76px)/.96 ui-serif,Georgia,"Songti SC",serif;letter-spacing:-.02em}
+#garden-sub{margin:14px 0 0;max-width:34ch;font:13px/1.65 ui-serif,Georgia,"Songti SC",serif;color:rgba(237,243,230,.74);word-break:keep-all;overflow-wrap:break-word}
+#garden-status{position:absolute;right:4.2vw;top:11vh;display:flex;flex-direction:column;gap:6px;align-items:flex-end;color:rgba(245,242,226,.9);font:11px/1.4 ui-monospace,Menlo,"PingFang SC",monospace;letter-spacing:.06em;text-shadow:0 1px 8px rgba(0,0,0,.65);padding:10px 12px;border-radius:12px;background:linear-gradient(150deg,rgba(8,16,14,.58),rgba(8,16,14,.34));border:1px solid rgba(240,240,220,.13);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px)}
+#garden-status b{color:#f7f4df;font-weight:500}
+#garden-status .dot{display:inline-block;width:5px;height:5px;border-radius:50%;background:#cfe0a2;margin-right:7px;vertical-align:1px;box-shadow:0 0 10px rgba(207,224,162,.7)}
+
+#garden-dock{position:absolute;left:50%;bottom:3.6vh;transform:translateX(-50%);display:flex;gap:4px;padding:6px;border-radius:18px;background:rgba(9,14,15,.62);border:1px solid rgba(236,241,224,.2);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 16px 44px rgba(0,0,0,.36);pointer-events:auto;max-width:94vw;overflow:auto;scrollbar-width:none}
+#garden-dock::-webkit-scrollbar{display:none}
+#garden-dock button{appearance:none;border:0;border-radius:12px;min-width:74px;min-height:50px;padding:8px 10px 7px;background:transparent;color:rgba(238,243,228,.72);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px;font:10px/1 ui-monospace,Menlo,"PingFang SC",monospace;letter-spacing:.04em;white-space:nowrap}
+#garden-dock button:hover{background:rgba(244,240,224,.08);color:#f7f6e7}
+#garden-dock button[aria-pressed=true]{background:rgba(244,240,224,.15);color:#fbf8e8}
+#garden-dock button svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
+#garden-dock button:focus-visible{outline:2px solid rgba(244,240,224,.9);outline-offset:2px}
+body[data-room=paper] #garden-dock,body[data-room=paper] #garden-status{display:none}
+
+#garden-panel{position:fixed;right:3.2vw;top:10vh;bottom:auto;max-height:78vh;width:min(390px,42vw);z-index:8;border-radius:20px;background:linear-gradient(160deg,rgba(247,244,230,.97),rgba(232,231,216,.94));color:#26332d;border:1px solid rgba(255,255,255,.5);box-shadow:0 30px 80px rgba(0,0,0,.45),inset 0 1px rgba(255,255,255,.8);overflow:hidden;display:flex;flex-direction:column;pointer-events:auto}
+#garden-panel[hidden]{display:none}
+#garden-panel-head{padding:18px 20px 13px;border-bottom:1px solid rgba(55,73,64,.12);display:flex;align-items:flex-start;gap:12px}
+#garden-panel-head .t{flex:1;min-width:0}
+#garden-panel-head .k{margin:0 0 5px;font:9px/1 ui-monospace,Menlo,monospace;letter-spacing:.22em;text-transform:uppercase;color:rgba(55,73,64,.55)}
+#garden-panel-head h3{margin:0;font:400 24px/1.1 ui-serif,Georgia,"Songti SC",serif;letter-spacing:-.01em}
+#garden-panel-head .x{appearance:none;border:1px solid rgba(55,73,64,.16);background:rgba(255,255,255,.35);width:32px;height:32px;border-radius:50%;color:#31423a;cursor:pointer;font:16px/1 ui-serif,Georgia,serif}
+#garden-panel-body{padding:16px 20px 24px;overflow:auto;flex:1;scrollbar-width:thin}
+#garden-panel-body h4{margin:18px 0 9px;font:600 11px/1 ui-monospace,Menlo,monospace;letter-spacing:.16em;text-transform:uppercase;color:rgba(47,65,56,.62)}
+#garden-panel-body h4:first-child{margin-top:0}
+#garden-panel-body p{margin:0 0 10px;font:13px/1.6 ui-serif,Georgia,"Songti SC",serif;color:rgba(38,51,45,.78)}
+.g-pill-row{display:flex;flex-wrap:wrap;gap:6px}
+.g-pill{appearance:none;border:1px solid rgba(55,73,64,.16);border-radius:999px;padding:.55em .9em;background:rgba(255,255,255,.3);color:rgba(38,51,45,.8);font:11px/1 ui-monospace,Menlo,"PingFang SC",monospace;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.g-pill svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.g-pill[aria-pressed=true]{background:#2c3d35;color:#f6f2e4;border-color:#2c3d35}
+.g-season{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.g-season button{position:relative;appearance:none;border:1px solid rgba(55,73,64,.16);border-radius:10px;min-height:68px;padding:0;overflow:hidden;background:#d8d6c2;cursor:pointer;color:#f6f3e4;text-align:left}
+.g-season button .bg{position:absolute;inset:0;background-size:cover;background-position:center;filter:saturate(.9)}
+.g-season button .sh{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.02),rgba(10,16,14,.74))}
+.g-season button .lb{position:absolute;left:10px;bottom:9px;font:500 11px/1 ui-monospace,Menlo,"PingFang SC",monospace;letter-spacing:.12em;text-shadow:0 1px 4px rgba(0,0,0,.6)}
+.g-season button[aria-pressed=true]{outline:2px solid #2c3d35;outline-offset:2px}
+.g-list{display:grid;gap:7px}
+.g-fish{display:flex;align-items:center;gap:10px;padding:8px;border-radius:10px;background:rgba(255,255,255,.34);border:1px solid rgba(55,73,64,.1)}
+.g-fish .ph{width:58px;height:34px;flex:none;border-radius:7px;background:linear-gradient(160deg,#d7d9c4,#b9c2a4);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.g-fish .ph .im{width:100%;height:100%;background-size:contain;background-repeat:no-repeat;background-position:center}
+.g-fish .meta{flex:1;min-width:0}
+.g-fish .nm{font:600 12px/1.3 ui-serif,Georgia,"Songti SC",serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.g-fish .sub{font:10px/1.5 ui-monospace,Menlo,monospace;color:rgba(47,65,56,.58);margin-top:2px}
+.g-fish .acts{display:flex;gap:3px;flex:none}
+.g-fish .acts button{appearance:none;border:0;background:rgba(55,73,64,.07);border-radius:6px;padding:5px 6px;color:rgba(38,51,45,.7);font:10px/1 ui-monospace,Menlo,"PingFang SC",monospace;cursor:pointer}
+.g-fish .acts button:hover{background:rgba(55,73,64,.15)}
+.g-empty{padding:14px;border:1px dashed rgba(55,73,64,.2);border-radius:10px;text-align:center;color:rgba(47,65,56,.55);font:12px/1.5 ui-serif,Georgia,"Songti SC",serif}
+.g-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.g-stat{padding:10px 8px;border-radius:9px;background:rgba(255,255,255,.32);border:1px solid rgba(55,73,64,.1);text-align:center}
+.g-stat b{display:block;font:400 22px/1 ui-serif,Georgia,serif;color:#2b3d34}
+.g-stat span{display:block;margin-top:5px;font:9px/1.3 ui-monospace,Menlo,monospace;color:rgba(47,65,56,.55);letter-spacing:.08em}
+.g-firsts{display:grid;gap:6px}
+.g-first{display:grid;grid-template-columns:46px 1fr;gap:9px;align-items:center;padding:8px;border-radius:9px;background:rgba(255,255,255,.28);border:1px solid rgba(55,73,64,.09)}
+.g-first .no{font:10px/1 ui-monospace,Menlo,monospace;letter-spacing:.1em;color:rgba(47,65,56,.45)}
+.g-first .t{font:600 12px/1.35 ui-serif,Georgia,"Songti SC",serif}
+.g-first .d{font:10px/1.4 ui-monospace,Menlo,monospace;color:rgba(47,65,56,.55);margin-top:2px}
+.g-panel-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.g-action{appearance:none;border:0;border-radius:8px;padding:.7em 1em;background:#2c3d35;color:#f5f1e1;font:500 11px/1 ui-monospace,Menlo,"PingFang SC",monospace;letter-spacing:.05em;cursor:pointer}
+.g-action.ghost{background:rgba(55,73,64,.08);color:#31423a}
+.g-credit{margin-top:18px;padding-top:12px;border-top:1px solid rgba(55,73,64,.12);font:9px/1.55 ui-monospace,Menlo,monospace;color:rgba(47,65,56,.48)}
+
+#cast-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#cast-line{fill:none;stroke:rgba(246,242,226,.72);stroke-width:1.05;stroke-linecap:round;opacity:0;transition:opacity .25s ease}
+#cast-bobber{opacity:0;transition:opacity .2s ease}
+#cast-bobber .b1{fill:#f4ead2;stroke:#574b37;stroke-width:.8}
+#cast-bobber .b2{fill:#c14b34}
+body[data-cast=cast] #cast-line,body[data-cast=wait] #cast-line,body[data-cast=bite] #cast-line,body[data-cast=reel] #cast-line,body[data-cast=caught] #cast-line{opacity:1}
+body[data-cast=cast] #cast-bobber,body[data-cast=wait] #cast-bobber,body[data-cast=bite] #cast-bobber,body[data-cast=reel] #cast-bobber,body[data-cast=caught] #cast-bobber{opacity:1}
+body[data-cast=bite] #cast-bobber .b1{stroke:#f3d36f}
+body[data-cast=reel] #cast-bobber{filter:drop-shadow(0 0 7px rgba(243,211,111,.8))}
+
+#cast-hud{position:absolute;left:50%;bottom:15.5vh;transform:translateX(-50%);z-index:7;display:none;align-items:center;gap:12px;padding:9px 10px 9px 16px;border-radius:999px;background:rgba(10,15,16,.72);border:1px solid rgba(240,240,220,.2);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 12px 38px rgba(0,0,0,.35);pointer-events:auto}
+body[data-cast="wait"] #cast-hud,body[data-cast="bite"] #cast-hud,body[data-cast="reel"] #cast-hud,body[data-cast="caught"] #cast-hud{display:flex}
+#cast-hud .txt{font:12px/1.35 ui-serif,Georgia,"Songti SC",serif;color:rgba(245,242,226,.82);white-space:nowrap;max-width:52vw;overflow:hidden;text-overflow:ellipsis}
+#cast-hud button{appearance:none;border:0;border-radius:999px;min-height:38px;padding:.6em 1.1em;background:#efe8cf;color:#2c3a31;font:600 11px/1 ui-monospace,Menlo,"PingFang SC",monospace;letter-spacing:.08em;cursor:pointer;white-space:nowrap}
+#cast-hud button:disabled{opacity:.45;cursor:default}
+#cast-hud .bar{width:70px;height:5px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden}
+#cast-hud .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#d9c270,#f5e7a1);transition:width .18s ease}
+
+#cast-card,#name-dialog,#paint-dialog{position:fixed;inset:0;margin:auto;z-index:12;width:min(520px,90vw);max-height:86vh;border:0;border-radius:22px;padding:0;background:linear-gradient(170deg,#f8f5e8,#e8e4d2);color:#28352e;box-shadow:0 40px 100px rgba(0,0,0,.55),inset 0 1px rgba(255,255,255,.85);overflow:hidden}
+#cast-card::backdrop,#name-dialog::backdrop,#paint-dialog::backdrop{background:rgba(5,9,9,.55);backdrop-filter:blur(5px)}
+#cast-card .cc,#name-dialog .cc,#paint-dialog .cc{padding:22px 24px 24px;max-height:84vh;overflow:auto}
+#cast-card h2,#name-dialog h2,#paint-dialog h2{margin:0 0 5px;font:400 32px/1.05 ui-serif,Georgia,"Songti SC",serif;letter-spacing:-.01em}
+#cast-card .k,#name-dialog .k,#paint-dialog .k{margin:0 0 16px;font:9px/1 ui-monospace,Menlo,monospace;letter-spacing:.22em;text-transform:uppercase;color:rgba(51,68,58,.55)}
+#cast-card .fish-stage,#name-dialog .fish-stage,#paint-dialog .fish-stage{position:relative;height:190px;border-radius:14px;background:radial-gradient(80% 90% at 50% 20%,#d9e1c5,#aab89c 70%,#8a9a82);overflow:hidden;border:1px solid rgba(55,73,64,.12)}
+#cast-card .fish-img,#name-dialog .fish-img,#paint-dialog .fish-img{position:absolute;inset:0;background-size:contain;background-repeat:no-repeat;background-position:center}
+#cast-card .fish-svg,#name-dialog .fish-svg,#paint-dialog .fish-svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#cast-card .row,#name-dialog .row,#paint-dialog .row{display:flex;gap:8px;align-items:center;margin-top:14px}
+#cast-card input[type=text],#name-dialog input[type=text],#paint-dialog input[type=text]{flex:1;min-width:0;border:1px solid rgba(55,73,64,.2);border-radius:9px;background:rgba(255,255,255,.55);padding:.75em .9em;font:14px/1.3 ui-serif,Georgia,"Songti SC",serif;color:#28352e}
+#cast-card .pal,#name-dialog .pal,#paint-dialog .pal{display:flex;flex-wrap:wrap;gap:5px}
+#cast-card .sw,#name-dialog .sw,#paint-dialog .sw{width:28px;height:28px;border-radius:50%;border:2px solid transparent;box-shadow:inset 0 0 0 1px rgba(0,0,0,.14);cursor:pointer}
+#cast-card .sw[aria-pressed=true],#name-dialog .sw[aria-pressed=true],#paint-dialog .sw[aria-pressed=true]{border-color:#2c3d35;box-shadow:0 0 0 2px #f7f2df,inset 0 0 0 1px rgba(0,0,0,.14)}
+#cast-card .actions,#name-dialog .actions,#paint-dialog .actions{display:flex;gap:8px;margin-top:20px;flex-wrap:wrap}
+#cast-card .primary,#name-dialog .primary,#paint-dialog .primary{background:#2c3d35;color:#f8f3e3;border:0;border-radius:9px;padding:.85em 1.25em;font:600 12px/1 ui-monospace,Menlo,"PingFang SC",monospace;letter-spacing:.06em;cursor:pointer;min-height:42px}
+#cast-card .secondary,#name-dialog .secondary,#paint-dialog .secondary{background:rgba(55,73,64,.08);color:#31423a;border:1px solid rgba(55,73,64,.12);border-radius:9px;padding:.85em 1.15em;font:500 12px/1 ui-monospace,Menlo,"PingFang SC",monospace;cursor:pointer;min-height:42px}
+#cast-card .note,#name-dialog .note,#paint-dialog .note{margin-top:13px;font:11px/1.55 ui-monospace,Menlo,"PingFang SC",monospace;color:rgba(47,65,56,.55)}
+#name-dialog .preview{width:100%;height:150px;border-radius:12px;background:radial-gradient(80% 90% at 50% 20%,#d9e1c5,#aab89c 70%,#8a9a82);margin-top:10px;background-size:contain;background-repeat:no-repeat;background-position:center}
+
+#garden-toast{position:fixed;left:50%;bottom:12.5vh;transform:translateX(-50%) translateY(8px);z-index:11;max-width:min(76vw,520px);padding:.8em 1.2em;border-radius:999px;background:rgba(9,14,15,.8);border:1px solid rgba(240,240,220,.16);color:rgba(245,242,226,.9);font:12px/1.4 ui-serif,Georgia,"Songti SC",serif;opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease;text-align:center}
+#garden-toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+#garden-loading{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(7,12,11,.72);color:#eff2e2;font:13px/1.6 ui-serif,Georgia,"Songti SC",serif;pointer-events:none}
+body[data-garden-loading=on] #garden-loading{display:flex}
+
+/* Paper: one named koi tag + season swatches + CSS snow (no third scene canvas). */
+#paper-name{position:fixed;z-index:4;left:50%;top:62%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:7px;padding:5px 9px 5px 7px;border-radius:999px;background:rgba(250,247,235,.76);border:1px solid rgba(55,73,64,.16);box-shadow:0 6px 18px rgba(20,30,24,.16);color:#34443a;font:10px/1 ui-monospace,Menlo,"PingFang SC",monospace;letter-spacing:.08em;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);pointer-events:auto}
+#paper-name svg{width:18px;height:12px;fill:none;stroke:#6a7b66;stroke-width:1.25}
+#paper-name span{max-width:14ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#paper-name:hover{background:rgba(255,252,242,.9)}
+body[data-room=garden] #paper-name{display:none}
+
+#paper-season{position:fixed;z-index:4;left:5vw;top:calc(12vh + 74px);display:flex;gap:5px;padding:5px;border-radius:12px;background:rgba(10,15,16,.35);border:1px solid rgba(235,240,224,.14);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);pointer-events:auto}
+body[data-koi-style=real] #paper-season{background:rgba(8,12,14,.45)}
+#paper-season button{position:relative;appearance:none;border:1px solid rgba(250,248,236,.18);border-radius:8px;width:56px;height:38px;padding:0;overflow:hidden;background:#b9c2a4;cursor:pointer;opacity:.72;transition:opacity .15s ease,outline-color .15s ease}
+#paper-season button .bg{position:absolute;inset:0;background-size:cover;background-position:center;filter:saturate(.45) contrast(.9)}
+#paper-season button span{position:absolute;left:0;right:0;bottom:0;padding:5px 0 3px;text-align:center;font:10px/1 ui-monospace,Menlo,"PingFang SC",monospace;letter-spacing:.12em;color:#fff;background:linear-gradient(transparent,rgba(6,10,8,.68));text-shadow:0 1px 3px rgba(0,0,0,.55)}
+#paper-season button:hover .bg,#paper-season button[aria-pressed=true] .bg{filter:saturate(1) contrast(1)}
+#paper-season button[aria-pressed=true]{opacity:1;outline:2px solid rgba(250,247,232,.86);outline-offset:1px}
+#paper-season button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+body[data-room=garden] #paper-season{display:none}
+@media (max-width:600px){#paper-season{display:none!important}}
+
+#paper-snow{position:fixed;inset:0;z-index:3;pointer-events:none;overflow:hidden;display:none}
+body[data-paper-weather=snow] #paper-snow{display:block}
+body[data-room=garden] #paper-snow{display:none}
+#paper-snow i{position:absolute;top:-8vh;left:var(--x,50%);width:var(--s,4px);height:var(--s,4px);border-radius:50%;background:rgba(255,255,250,.88);box-shadow:0 0 5px rgba(255,255,255,.45);animation:snowfall var(--d,12s) linear infinite;animation-delay:var(--dl,0s);opacity:var(--o,.8)}
+@keyframes snowfall{0%{transform:translate3d(0,-10vh,0) rotate(0)}100%{transform:translate3d(var(--drift,3vw),112vh,0) rotate(180deg)}}
+
+/* Mobile: bottom-sheet panels, compact dock, no top-right status collision. */
+@media (max-width:760px){
+  #garden-top{left:6vw;top:8vh;max-width:68vw}
+  #garden-title{font-size:clamp(34px,10vw,52px)}
+  #garden-sub{font-size:12px;max-width:30ch;word-break:keep-all}
+  #garden-status{top:auto;bottom:19vh;right:5vw;font-size:10px;max-width:90vw}
+  #garden-dock{left:3vw;right:3vw;bottom:2vh;transform:none;width:auto;max-width:none;display:grid;grid-template-columns:repeat(4,1fr);gap:2px;padding:7px 6px 6px;border-radius:16px;justify-content:initial}
+  #garden-dock button{min-width:0;min-height:46px;padding:6px 4px 5px;font-size:9px}
+  #garden-dock button svg{width:17px;height:17px}
+  #garden-panel{left:0;right:0;top:auto;bottom:0;width:auto;height:auto;max-height:76vh;border-radius:20px 20px 0 0}
+  #garden-panel-head{padding:16px 18px 11px}
+  #garden-panel-body{padding:14px 18px 28px}
+  #cast-hud{bottom:13vh;max-width:92vw;padding:8px 8px 8px 13px}
+  #cast-hud .txt{max-width:42vw;font-size:11px}
+  #cast-card,#name-dialog,#paint-dialog{width:calc(100vw - 20px);max-height:88vh}
+  #cast-card .cc,#name-dialog .cc,#paint-dialog .cc{padding:18px 18px 22px}
+  #cast-card .fish-stage,#name-dialog .fish-stage,#paint-dialog .fish-stage{height:150px}
+  #room-switch{top:1.6vh}
+  #room-switch button{padding:.5em .9em;font-size:10px}
+}
+@media (prefers-reduced-motion:reduce){
+  #paper-snow i{animation-duration:22s}
+  #cast-line,#cast-bobber{transition:none}
+}

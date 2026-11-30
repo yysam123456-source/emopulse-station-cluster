@@ -299,4 +299,24 @@ export class Surface {
     for (const p of this.pellets) { if (n >= MAXF) break; P.set([p.x, p.y, p.rot, 0.016 * Math.min(1, p.age * 4 + 0.3)], n * 4); D.set([3, 0, 0.3, 0], n * 4); n++; }
     this.floatGeo.instanceCount = n; this.iPos.needsUpdate = true; this.iData.needsUpdate = true;
   }
+
+  /**
+   * Season switching rebuilds the surface ecology; release the old pad materials
+   * and instanced geometry so four seasons do not accumulate GPU allocations.
+   */
+  dispose() {
+    const lost = new Set();
+    const release = (root) => root?.traverse?.((node) => {
+      if (node.geometry && !lost.has(node.geometry)) { lost.add(node.geometry); node.geometry.dispose?.(); }
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const mat of mats) if (mat && !lost.has(mat)) { lost.add(mat); mat.dispose?.(); }
+    });
+    release(this.scene);
+    release(this.shadow);
+    this.padGeo?.dispose?.();
+    this.floatGeo?.dispose?.();
+    this.pads = [];
+    this.floaters = [];
+    this.pellets = [];
+  }
 }

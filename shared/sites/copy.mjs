@@ -112,6 +112,8 @@ export const UI = Object.freeze({
     { id: 'menu-camera', label: 'Camera', value: 'Top', channel: 'world-param', only: 'koi' },
     { id: 'menu-water', label: 'Water', value: 'Pebble', channel: 'world-param', only: 'koi' },
     { id: 'menu-weather', label: 'Weather', value: 'Dry', channel: 'world-param', only: 'koi' },
+    { id: 'menu-season', label: 'Season', value: 'Spring', channel: 'world-param', only: 'koi' },
+    { id: 'menu-name', label: 'Named fish', value: '小满', channel: 'ui', only: 'koi' },
     { id: 'menu-music', label: 'Music', value: 'Off', channel: 'world-param', only: 'koi' },
     { id: 'menu-about', label: 'About', value: '', channel: 'ui' },
     { id: 'menu-credits', label: 'Credits', value: '', channel: 'ui' },

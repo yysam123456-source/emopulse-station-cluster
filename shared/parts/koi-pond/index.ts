@@ -34,6 +34,7 @@ type TouchMode = 'ripple' | 'feed' | 'call';
 type CameraMode = 'top' | 'angle' | 'orbit';
 type Floor = 'pebble' | 'sky' | 'dark';
 type Rain = 'dry' | 'drizzle' | 'rain';
+type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 type Music = 'off' | 'still' | 'flow';
 
 /** 模板参数：只覆盖站点默认，不改变 `/koi` 现有的 URL query 行为。 */
@@ -43,6 +44,7 @@ export interface KoiOptions {
   readonly cam?: CameraMode;
   readonly floor?: Floor;
   readonly rain?: Rain;
+  readonly season?: Season;
   readonly music?: Music;
   readonly seed?: number;
 }
@@ -52,6 +54,7 @@ const MODES: readonly TouchMode[] = ['ripple', 'feed', 'call'];
 const CAMS: readonly CameraMode[] = ['top', 'angle', 'orbit'];
 const FLOORS: readonly Floor[] = ['pebble', 'sky', 'dark'];
 const RAINS: readonly Rain[] = ['dry', 'drizzle', 'rain'];
+const SEASONS: readonly Season[] = ['spring', 'summer', 'autumn', 'winter'];
 const MUSICS: readonly Music[] = ['off', 'still', 'flow'];
 const FPS_STEPS: readonly number[] = [60, 24, 16, 12, 8, 4, 2, 1, 0.5, 0.25];
 
@@ -91,6 +94,7 @@ interface KoiState {
   cam: CameraMode;
   floor: Floor;
   rain: Rain;
+  season: Season;
   music: Music;
   /** 水彩/水墨的「手绘帧率」；real 不看这个。 */
   fps: number;
@@ -157,6 +161,7 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
     cam: pick(CAMS, Q.get('cam') ?? opts.cam ?? null, 'top'),
     floor: pick(FLOORS, Q.get('floor') ?? opts.floor ?? null, 'pebble'),
     rain: pick(RAINS, Q.get('rain') ?? opts.rain ?? null, 'dry'),
+    season: pick(SEASONS, Q.get('season') ?? opts.season ?? null, seasonNow() as Season),
     music: pick(MUSICS, Q.get('music') ?? opts.music ?? null, 'off'),
     fps: Q.has('fps') ? num('fps', 8) : 8,
     still: Q.has('still') && Q.get('still') !== '0',
@@ -259,9 +264,8 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
     scene: surfScene,
     shadowScene,
     seed: SEED,
-    season: pick(['spring', 'summer', 'autumn', 'winter'], Q.get('season'), seasonNow() as any) as any,
+    season: S.season,
   });
-  const surface = surfaceEcology.surface;
 
   // ── 涟漪 ────────────────────────────────────────────────────────────────
   const ripples: Ripple[] = [];
@@ -665,7 +669,7 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
   // ── 公开状态（仅调试；不参与契约）───────────────────────────────────────
   function stateSnapshot(): unknown {
     return {
-      style: S.style, mode: S.mode, cam: S.cam, floor: S.floor, rain: S.rain, music: audio.music,
+      style: S.style, mode: S.mode, cam: S.cam, floor: S.floor, rain: S.rain, season: S.season, music: audio.music,
       fish: fish.length, time, frames, size: { w, h, dpr, lod },
       volume: { ...view.rect }, orbit: { el: rig.el, az: rig.az },
       sound: audio.on, motion: motion.enabled,
@@ -770,6 +774,17 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
         setRain();
         return;
       }
+      if (head === 'season') {
+        const nextSeason = arg && (SEASONS as readonly string[]).includes(arg)
+          ? arg as Season
+          : next(SEASONS, S.season);
+        if (nextSeason === S.season) return;
+        S.season = nextSeason;
+        surfaceEcology.rebuild(S.season);
+        surfaceEcology.layout(view.hx, view.hy, halfShort() / 1.5);
+        dirty = true;
+        return;
+      }
       if (head === 'music') {
         S.music = arg && (MUSICS as readonly string[]).includes(arg) ? arg as Music : next(MUSICS, S.music);
         void audio.setMusic(S.music).then(() => {
@@ -835,6 +850,7 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
       shadowRT?.dispose(); pigRT?.dispose(); causticRT?.dispose();
       bottomRT = fishRT = sceneRT = shadowRT = pigRT = causticRT = null;
       ink.free?.();
+      surfaceEcology.dispose();
       fishSchool.dispose();
       renderer.dispose();
     },
