@@ -1,6 +1,6 @@
 # COPY-SITES — 四站英文文案终稿
 
-> 只放文案，不放议论。作者：产品。**消费者：`shared/sites/copy.mjs`（构建期逐字校验）；四座站。`**
+> 只放文案，不放议论。作者：产品。**消费者：`shared/sites/copy.mjs`（构建期逐字校验）；四座站；`/koi` 的两个房间 Paper / Garden、One Cast、Album、画鱼对话框（§8）。`**
 >
 > **这份文档现在是一条构建输入的单一来源**：`shared/sites/copy.mjs` 逐字照抄这里，`site-build` 断言每个值都能在本文找到原文（变异验证过：塞回旧句立刻红）。**所以改任何一个字都是协同改动**：先改这里，再改 `copy.mjs`，否则构建红。**不许为了过门去改本文——本文是标准，不是产物。** **`content/*.ts` 是未迁移的旧文案源**：虽被站点 TS 文件 import，但**不进构建产物**；现行门只校验 `copy.mjs`。§5/§6 的替换表是历史迁移记录，今天照它跑 grep 会在 content/ 上全红而构建全绿——这是"两套源并存"的已标注现状，**不是构建坏了**。
 >
@@ -8,6 +8,8 @@
 >
 
 > **2026-11-25 现状（优先于本文历史迁移段）**：路由是 `/koi`（不是 `/koi-pond`），承载 zz85 完整锦鲤池的 ink / paint / real 三种 look。`/koi` 没有主按钮；停留 ≥40s 后出现 `Keep this frame`（保存当前帧 PNG），Look / Touch / Camera / Water / Weather / Music 仍只在 Esc 菜单里，`?style=` 是正式深链接。
+>
+> **2026-12-01 收口（优先于上面两段）**：Garden 已收编为 `koi-pond` 零件的 host，全场只剩 `#stage` 一块 canvas 与一个 WebGL2 上下文；`#garden` canvas 不存在了。本轮同时补上两件会影响上屏的东西：① 研墨画鱼对话框（§8.5）与入池过渡；② `?style=` 深链接与 Look 菜单重新写 `body.dataset.koiStyle`（`real` 是深水，CSS 因此把标题换成浅字）。Paper 的常驻文字仍是 §8.1 那两块（季节条、名牌）加房间切换。
 
 > 三条铁律（每句都过了一遍）：**不声称任何健康/疗愈效果** · **不编造社交证据**（不出现"有人回赠""已送达""有人在等你"——零服务端不可能知道） · **不出现**消费引导、外部链接、注册入口、连续天数、打卡、进度成就、"你今天完成了"。
 >
@@ -49,10 +51,12 @@
 | hook | `Watch the fish. That is all.` | 6 |
 | 主按钮 | **无** | 0 |
 
-> **2026-11-19 A1 裁决**：这一站是连续场，读位置不读「决定」；`COPY.koiPond.cta = null`。旧文档里的 `Watch` 按钮**不实现**——一个不改变任何东西的按钮会把「看鱼」降级成「任务」。
+> **2026-11-19 A1 裁决**：这一站是连续场，读位置不读「决定」；`cta = null`（代码里是 `COPY.koi.paper.cta`，过渡期也可写 `COPY.koiPond.cta`）。旧文档里的 `Watch` 按钮**不实现**——一个不改变任何东西的按钮会把「看鱼」降级成「任务」。
 | 主按钮 | `Watch` | 1 |
 
 **首屏除此之外一个字都没有。** 没有副标题、没有页脚、没有版本号、没有"向下滚动"、没有第二个按钮、没有跨站链接。
+
+> **2026-12-01 已知偏差（`/koi`，待产品裁决，本文不自行改规则）**：`/koi` Paper 首屏目前另有三块常驻小 DOM——房间切换 `Paper / Garden`、四季缩略条、名牌（默认 `Grainbud`，点击改名）；Garden 首屏有 H2、一句副题、状态行与 8 个 dock 按钮。它们都不是主按钮，但确实超出了「三层」。文案已全部收进 §8；要不要把它们收进 Esc 菜单或手势，是 PRODUCT-FORM 的事，不在本文改。
 
 ---
 
@@ -69,6 +73,7 @@
 | 第 6 项 | `Credits` | `Parts are adapted from public demos or written here. Each part names its source in its README.` | — |
 | 固定末行 | — | `Nothing here is sent anywhere.` | — |
 | 关闭 | `Close` | — | — |
+| 启动失败前缀（`#boot-error`，四站共用） | — | `Failed to start. `（末尾一个空格，后面拼具体原因） | 2026-12-01 补入 |
 
 ### `Wind` 打开后的固定提示（仅 `/hug`）
 
@@ -109,7 +114,9 @@ Microphone on. Nothing is recorded. Wind only.
 | `/koi` | `Touch`（Ripple / Feed / Call） | 世界参数 | 改触摸模式，读位置不读"决定" |
 | `/koi` | `Camera`（Top / 2.5D / Orbit） | 世界参数 | 相机档位，可连续转 |
 | `/koi` | `Water`（Pebble / Sky / Dark） | 世界参数 | 池底材质 |
-| `/koi` | `Weather`（Dry / Drizzle / Rain） | 世界参数 | 雨档 |
+| `/koi` | `Weather`（Dry / Drizzle / Rain / Snow） | 世界参数 | 雨档；`Snow` 第四档 2026-12-01 补入（Garden 侧词表是 Sunny / Cloudy / Rain / Snow，见 §8.6） |
+| `/koi` | `Season`（Spring / Summer / Autumn / Winter） | 世界参数 | 四季；只重建生态层 |
+| `/koi` | `Named fish`（默认 `Grainbud`） | 纯 UI | 点一下打开改名对话框；名字只存本机 |
 | `/koi` | `Music`（Off / Still / Flow） | 世界参数 | 音乐档，Sound 开关仍归零件 |
 | — | — | — | **以上全部加起来，世界注入 = 0** |
 
@@ -124,7 +131,9 @@ Microphone on. Nothing is recorded. Wind only.
 | `/still` | `Sit` | 纯 UI + 站点内状态切换 | 首屏 |
 | `/still` | `Copy the line` | 纯 UI（已实现） | 停留 ≥40s 后；见 §开放项 |
 | `/koi` | **无主按钮** | — | 首屏——连续场，读位置不读"决定"；`cta=null` |
-| `/koi` | — | 纯 UI（保存当前帧 PNG） | 停留 ≥40s 后出现 `Keep this frame`；不设主按钮，看鱼仍是主体验 |
+| `/koi` Paper | — | 纯 UI（保存当前帧 PNG） | 停留 ≥40s 后出现 `Keep this frame`；不设主按钮，看鱼仍是主体验 |
+| `/koi` Paper | 房间切换 / 季节条 / 名牌 | 纯 UI（`Named fish` 打开对话框） | 常驻的三块小 DOM，不是主按钮；文案见 §8.1 |
+| `/koi` Garden | dock（Feed / One cast / My koi / Album / Seasons / Weather / Night / Sound） | 纯 UI 改 Garden 的设置（季节、天气、昼夜、声音）；One Cast 是站内小游戏 | Garden 房间；文案见 §8.2–8.3 |
 
 **审计结论**：全四站 **1 处世界注入**（`/hug` 的 `Let it go`），且它不在任何菜单里。四站里三站完全不需要注入——**这个比例说明「站点是翻译层」是对的：默认不翻译，只在 UI 真的驱动世界时翻译一次。** 若将来算出多于一处，那不是文案问题，是有地方把 UI 当成了世界入口，要先改设计。
 
@@ -186,7 +195,7 @@ Microphone on. Nothing is recorded. Wind only.
 | 停留 ≥ 40s 出现入口 | `Keep this frame` |
 | 保存完成 | `Saved.` |
 
-> 除此之外**没有状态文案**。这一站刻意不给任何提示语——"看就够了"是它的全部内容，一句提示都会把它变成需要回应的东西。
+> 2026-12-01 起这一句只对 **Paper 房间** 成立：Paper 仍然除 `Keep this frame` / `Saved.` 之外没有状态文案。**Garden 房间**有自己的界面文字（dock、状态行、面板、toast、对话框）与 One Cast 的过程句，全部逐键在 **§8**。这些句子都是「说明眼前这一下」的短句（投喂、换季、放生、收线），不是提示语，也不催人回应——写法见 §8 开头的风格约束。
 
 ### 启动遮罩（四站共用）
 
@@ -246,7 +255,7 @@ No reply needed. None expected.
 | 项 | 规定 |
 |---|---|
 | 图 | PNG，一帧池面。**无边框、无标题、无水印、无任何文字**（含站名与编号） |
-| 深链接 | `https://<host>/koi?style=ink|paint|real`；另有 `mode/cam/floor/rain/music` 可组合 |
+| 深链接 | `https://<host>/koi?style=ink|paint|real`；另有 `mode/cam/floor/music` 可组合。`rain=` 是旧名，`weather=` 是新名（Paper 词表 dry/drizzle/rain/snow，Garden 词表 sunny/cloudy/rain/snow）；另有 `season=` `room=paper|garden` `s=`（种子，`seed=` 兼容） |
 | 链接说明 | 无。`Keep this frame` 按钮标签自解释；不另加提示语，也不做第二级“复制链接” |
 
 ---
@@ -431,13 +440,402 @@ export const UI = {
   credits: { label: 'Credits', value: 'Parts adapted from public demos. Each part names its source in its README.' },
   privacy: 'Nothing here is sent anywhere.',
   close: 'Close',
+  // 启动失败前缀：`${bootError}${message}` 进 #boot-error。末尾空格是文案的一部分。
+  bootError: 'Failed to start. ',
 } as const;
 
 // 每站三个入口（首屏三层 + 带走入口）
+// `/koi` 的完整键表（COPY.koi，280 叶）见 §8；这里只列首屏三层，键名是 paper.*
 export const ENTRY = {
   license:   { h1: 'License',  hook: 'A permit to simply be.',            cta: 'Stamp it' },
   hug:       { h1: 'Hug',      hook: 'Send a little warmth as a link.',   cta: 'Let it go' },
   still:     { h1: 'Still',    hook: 'Nothing here needs an answer.',     cta: 'Sit' },
-  koiPond:   { h1: 'Koi Pond', hook: 'Watch the fish. That is all.',      cta: null },
+  koi:       { h1: 'Koi Pond', hook: 'Watch the fish. That is all.',      cta: null },
 } as const;
 ```
+
+---
+
+## 8. `/koi` 文案表（`COPY.koi`，逐键逐字）
+
+> 2026-12-01 生效。`/koi` 的 Paper / Garden 两个房间、One Cast、Album、画鱼对话框的**全部**上屏文字只来自本节；`shared/sites/copy.mjs` 的 `COPY.koi` 逐字照抄这里。改字先改这里，再改 `copy.mjs`。
+>
+> **红线**：`/koi` 产物里 0 个 CJK 可见字符（先解 `\uXXXX` 再数）。所以本节每一行的英文值都是纯 ASCII——`·` `…` `“”` `—` `×` 一律不用；并列用 `, `，省略用 `...`。
+>
+> **结构**：`COPY.koi = { paper, garden, cast, album, draw, terms, firsts }`；键名 `<区>.<元素或用途>[.<状态>]`，小写 camelCase。共 **280** 个叶子键（paper 30 · garden 97 · cast 23 · album 22 · draw 31 · terms 58 · firsts 19）；`paper.cta` 是唯一的 `null`。
+>
+> **风格**：安静、短。按钮 ≤ 3 词，提示 ≤ 12 词，toast 一句一事；不用感叹号，不卖萌。Garden 的副题沿用 `/hug` `/still` 的口吻：陈述眼前的事，不劝、不承诺。英式拼写（watercolour / catalogue），与 §2 About 一致。「失败」不是玩法状态（没有倒计时、没有输、没有体力）；`failed` 只出现在真错误的提示里（启动、导入）。
+>
+> **占位**：动态串是模板，`{name}` `{count}` `{date}` `{error}` `{season}` `{weather}` `{day}` `{moon}` `{palette}` `{temper}` `{eaten}` `{by}` `{n}`；用 `fmt()` 插值：`fmt('garden.toast.released', { name })`。复数不另立键（koi 单复数同形）。日期一律 `YYYY-MM-DD`。
+>
+> **机器约定**（给 `tests/koi-copy.mjs` ③）：本节（从这一行到「## 9.」之前）每张表的每一行是「键 | 英文 | 上屏位置」三列；键是相对 `COPY.koi` 的完整点路径，英文与 `copy.mjs` 的值逐字相同（`null` 写成小写）。解析正则：
+
+```
+^\| `([a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+)` \| `([^`]+)` \|
+```
+
+> 本节的键集与 `COPY.koi` 的叶子键集必须双向相等；本节之外（§1–§7、§9）出现 `/koi` 文字只是引用，不算键。
+>
+> **过渡别名（2026-12-01 更正）**：`COPY.koiPond` 仍然存在，等于 `COPY.koi.paper`。上一版写「B 包迁完后删除」，**B 包已完成而别名未删**——原因是有三处仍按旧名取：`shared/sites/build.mjs`（`title` / `lead` / `__SITE_H1__` / `__KOI_KEEP__` 四处）、`tests/site-dom.mjs` 的 `copyKey()`、`tests/koi-copy.mjs` 的断言 ④（专门校验 `COPY.koiPond.*` 的键存在）。删别名要连同这三处一起改，属独立清理项，未在本轮做。
+
+### 8.1 `paper` · Paper 房间
+
+Esc 菜单的取值、季节条、名牌、40 s 后的 Keep。`paper.menu.*` 是 `/koi` 专属八个菜单项的标签，`UI.items` 里那八项直接取这里，不再抄第二份。
+
+| 键 | 英文 | 上屏位置 |
+|---|---|---|
+| `paper.h1` | `Koi Pond` | <title> 与 #h1 |
+| `paper.hook` | `Watch the fish. That is all.` | #lead |
+| `paper.cta` | `null` | 不挂主按钮（A1 裁决） |
+| `paper.ctaCopy` | `Watch` | 历史键，不上屏 |
+| `paper.keepLabel` | `Keep this frame` | #keep，停留 ≥ 40 s 后出现 |
+| `paper.saveNote` | `Saved.` | #keep 点击后 1.8 s |
+| `paper.look.ink` | `Ink` | Esc 菜单 #menu-look 值 |
+| `paper.look.paint` | `Watercolour` | Esc 菜单 #menu-look 值 |
+| `paper.look.real` | `Real` | Esc 菜单 #menu-look 值 |
+| `paper.touch.ripple` | `Ripple` | Esc 菜单 #menu-touch 值 |
+| `paper.touch.feed` | `Feed` | Esc 菜单 #menu-touch 值 |
+| `paper.touch.call` | `Call` | Esc 菜单 #menu-touch 值 |
+| `paper.camera.top` | `Top` | Esc 菜单 #menu-camera 值 |
+| `paper.camera.angle` | `2.5D` | Esc 菜单 #menu-camera 值 |
+| `paper.camera.orbit` | `Orbit` | Esc 菜单 #menu-camera 值 |
+| `paper.water.pebble` | `Pebble` | Esc 菜单 #menu-water 值 |
+| `paper.water.sky` | `Sky` | Esc 菜单 #menu-water 值 |
+| `paper.water.dark` | `Dark` | Esc 菜单 #menu-water 值 |
+| `paper.music.off` | `Off` | Esc 菜单 #menu-music 值 |
+| `paper.music.still` | `Still` | Esc 菜单 #menu-music 值 |
+| `paper.music.flow` | `Flow` | Esc 菜单 #menu-music 值 |
+| `paper.nameTagAria` | `Rename {name}` | 名牌 #paper-name 的 aria-label |
+| `paper.menu.look` | `Look` | Esc 菜单项标签 |
+| `paper.menu.touch` | `Touch` | Esc 菜单项标签 |
+| `paper.menu.camera` | `Camera` | Esc 菜单项标签 |
+| `paper.menu.water` | `Water` | Esc 菜单项标签 |
+| `paper.menu.weather` | `Weather` | Esc 菜单项标签 |
+| `paper.menu.music` | `Music` | Esc 菜单项标签 |
+| `paper.menu.season` | `Season` | Esc 菜单项标签 |
+| `paper.menu.name` | `Named fish` | Esc 菜单项标签 |
+
+### 8.2 `garden` · Garden 房间
+
+标题、dock、状态行、四个面板、三个对话框、toast。Toast 一句一事，不带感叹号。
+
+| 键 | 英文 | 上屏位置 |
+|---|---|---|
+| `garden.eyebrow` | `MoYu, one pond` | #garden-eyebrow（CSS 转大写） |
+| `garden.title` | `Garden` | #garden-title（Garden 房间的 H2） |
+| `garden.sub` | `One pond through the seasons. No countdown, nothing to lose.` | #garden-sub |
+| `garden.loading` | `Preparing the pond...` | #garden-loading 遮罩（现为空节点，T08 接入） |
+| `garden.error.assets` | `assets could not be read` | toast 的 {error}（素材读取失败） |
+| `garden.error.unsupported` | `This browser cannot draw the pond.` | toast 的 {error}（无 WebGL2） |
+| `garden.dock.feed` | `Feed` | dock 按钮 |
+| `garden.dock.cast` | `One cast` | dock 按钮 |
+| `garden.dock.fish` | `My koi` | dock 按钮 |
+| `garden.dock.album` | `Album` | dock 按钮 |
+| `garden.dock.season` | `Seasons` | dock 按钮 |
+| `garden.dock.weather` | `Weather` | dock 按钮 |
+| `garden.dock.nightOn` | `Moonlight` | dock 按钮（夜已开） |
+| `garden.dock.nightOff` | `Night` | dock 按钮（夜未开） |
+| `garden.dock.soundOn` | `Sound` | dock 按钮（声已开） |
+| `garden.dock.soundOff` | `Muted` | dock 按钮（声未开） |
+| `garden.status.scene` | `{season}, {weather}, {day}` | #garden-status 第 1 行 |
+| `garden.status.count` | `{count} koi, {moon}` | #garden-status 第 2 行 |
+| `garden.status.hint` | `Tap the water to drop nine grains of food` | #garden-status 提示行（昼） |
+| `garden.status.hintNight` | `Tap the reflection of the moon to set a lantern adrift` | #garden-status 提示行（夜） |
+| `garden.temper.greedy` | `Greedy` | 鱼列表信息行的 {temper} |
+| `garden.temper.timid` | `Timid` | 鱼列表信息行的 {temper} |
+| `garden.temper.loner` | `Loner` | 鱼列表信息行的 {temper} |
+| `garden.temper.tame` | `Friendly` | 鱼列表信息行的 {temper} |
+| `garden.temper.easy` | `Easygoing` | 鱼列表信息行的 {temper} 兜底 |
+| `garden.temperNote.greedy` | `First to every meal` | 性格说明（现无读取方，鱼面板 T16 可接） |
+| `garden.temperNote.timid` | `Darts off at the least stir` | 性格说明 |
+| `garden.temperNote.loner` | `Likes its own company` | 性格说明 |
+| `garden.temperNote.tame` | `Stays close to the others` | 性格说明 |
+| `garden.panel.closeAria` | `Close` | #garden-panel-close 的 aria-label |
+| `garden.panel.fishKicker` | `In the pond` | 鱼面板 kicker #garden-panel-k |
+| `garden.panel.fishTitle` | `My koi` | 鱼面板标题 #garden-panel-title |
+| `garden.panel.fishIntro` | `{count} koi in the pond. Tap a name to rename it, or Paint to mark it.` | 鱼面板首段 |
+| `garden.panel.fishEmpty` | `No koi yet. Cast a line, or import pond.json.` | 鱼面板空态 |
+| `garden.panel.fishMeta` | `{palette}, {temper}, {eaten} grains eaten` | 鱼列表每行副标题 |
+| `garden.panel.paint` | `Paint` | 鱼列表「绘」按钮 |
+| `garden.panel.reroll` | `New pattern` | 鱼列表「换」按钮（重掷花色种子） |
+| `garden.panel.release` | `Release` | 鱼列表「放」按钮 |
+| `garden.panel.takeBack` | `Back to the paper` | 手绘鱼在鱼列表里的按钮（替代 Release，T16 新增） |
+| `garden.panel.drawnMeta` | `Drawn koi, {by}, generation {n}` | 手绘鱼信息行（T16 新增） |
+| `garden.panel.unsigned` | `unsigned` | drawnMeta 的 {by} 兜底 |
+| `garden.panel.albumKicker` | `Pond album` | Album kicker |
+| `garden.panel.albumTitle` | `Album` | Album 标题 |
+| `garden.panel.albumIntro` | `Not a catalogue, and nothing to collect. Only what has already happened.` | Album 首段 |
+| `garden.panel.firstsHeading` | `Firsts` | Album 小节标题 |
+| `garden.panel.firstsEmpty` | `No firsts yet. Cast a line, or wait for snow.` | Firsts 空态 |
+| `garden.panel.rankHeading` | `Food rank` | Album 小节标题（食量榜） |
+| `garden.panel.portableHeading` | `Portable pond` | Album 小节标题（导入导出） |
+| `garden.panel.seasonKicker` | `Four seasons` | 四季面板 kicker |
+| `garden.panel.seasonTitle` | `Change season` | 四季面板标题 |
+| `garden.panel.seasonIntro` | `The picture, the light and the flowers change. The koi stay the same.` | 四季面板首段 |
+| `garden.panel.weatherKicker` | `Weather without failure` | 天气面板 kicker |
+| `garden.panel.weatherTitle` | `Weather` | 天气面板标题 |
+| `garden.panel.weatherIntro` | `No countdown. Rain and snow take nothing away.` | 天气面板首段 |
+| `garden.panel.nightOn` | `Watch by moonlight` | 天气面板「月下观鱼」按钮（夜未开） |
+| `garden.panel.nightOff` | `End moonlight` | 天气面板「收起月色」按钮（夜已开） |
+| `garden.panel.namesOn` | `Names: on` | 天气面板「名字：开」按钮 |
+| `garden.panel.namesOff` | `Names: off` | 天气面板「名字：关」按钮 |
+| `garden.nameDialog.kicker` | `A name for the pond` | 改名对话框 kicker #name-dialog .k |
+| `garden.nameDialog.title` | `Give it a name` | 改名对话框 h2（aria-labelledby 指向它） |
+| `garden.nameDialog.randomName` | `Another one` | 改名对话框「换一个」 |
+| `garden.nameDialog.save` | `Keep this name` | 改名对话框主按钮 |
+| `garden.nameDialog.cancel` | `Not now` | 改名对话框次按钮 |
+| `garden.nameDialog.note` | `Names stay on this device. Nothing is uploaded; there is no account.` | 改名对话框脚注 |
+| `garden.paintDialog.kicker` | `Hand-painted` | 点画对话框 kicker #paint-dialog .k |
+| `garden.paintDialog.title` | `A few strokes on {name}` | 点画对话框 h2 |
+| `garden.paintDialog.clear` | `Clear` | 点画对话框「清除」 |
+| `garden.paintDialog.save` | `Done` | 点画对话框「画好了」 |
+| `garden.paintDialog.saved` | `The strokes stay on the koi.` | 点画保存后的 toast |
+| `garden.paintDialog.cancel` | `Not this time` | 点画对话框「不画了」 |
+| `garden.paintDialog.note` | `The colour and strokes travel with pond.json.` | 点画对话框脚注 |
+| `garden.confirm.releaseKicker` | `Release a koi` | 放生确认对话框 kicker（T12 新增） |
+| `garden.confirm.releaseTitle` | `Release {name}?` | 放生确认对话框 h2 |
+| `garden.confirm.releaseBody` | `It goes back into the water and leaves the pond.` | 放生确认对话框正文 |
+| `garden.confirm.releaseOk` | `Release` | 放生确认对话框主按钮 |
+| `garden.confirm.cancel` | `Keep it` | 放生确认对话框次按钮（取消后鱼仍在） |
+| `garden.toast.bootFailed` | `Garden failed to start: {error}` | toast（Garden 初始化失败） |
+| `garden.toast.contextLost` | `The water lost its context. Falling back to 2D.` | toast（WebGL 上下文丢失回调） |
+| `garden.toast.lantern` | `The lantern drifts off along the moonlight.` | toast（放河灯） |
+| `garden.toast.scared` | `{name} startles and flicks away.` | toast（点到鱼） |
+| `garden.toast.shore` | `That is the bank. Drop the food on the water.` | toast（食落在岸上） |
+| `garden.toast.fed` | `Nine grains land on the water. The koi drift over.` | toast（投喂成功） |
+| `garden.toast.foodLeft` | `There is food left. Let them finish it.` | toast（上一次的食没吃完） |
+| `garden.toast.nightOn` | `Moonlight. Tap its reflection to set a lantern adrift.` | toast（开夜） |
+| `garden.toast.nightOff` | `Daylight returns.` | toast（关夜） |
+| `garden.toast.soundOn` | `Water, wind and birds are on.` | toast（开声） |
+| `garden.toast.soundOff` | `The pond is quiet again.` | toast（关声） |
+| `garden.toast.soundBlocked` | `The browser held the sound back. Tap the page and try again.` | toast（浏览器拦住音频） |
+| `garden.toast.season` | `Switched to {season}.` | toast（换季成功） |
+| `garden.toast.seasonFailed` | `That season did not load. Staying with the pond as it was.` | toast（换季底图加载失败） |
+| `garden.toast.artDropped` | `{name} has a damaged drawing. Kept as a plain koi.` | toast（存档守卫丢掉手绘笔画，鱼按锦鲤保留） |
+| `garden.toast.weather` | `Weather: {weather}` | toast（换天气） |
+| `garden.toast.lastKoi` | `At least one koi stays in the pond.` | toast（池里只剩一尾还要放） |
+| `garden.toast.released` | `{name} is back in the water.` | toast（鱼列表放生） |
+| `garden.toast.pair` | `They are partners now.` | toast（P1 血缘，本轮无代码） |
+| `garden.toast.egg` | `An egg at the edge of a leaf.` | toast（P1 血缘，本轮无代码） |
+| `garden.toast.hatch` | `A small koi has hatched.` | toast（P1 血缘，本轮无代码） |
+
+### 8.3 `cast` · One Cast
+
+六态 `idle / cast / wait / bite / reel / caught`。没有超时，所以没有「吐饵」「线松」两句：T11 删 2.6 s / 12 s 超时的同时把这两态一起删，不要为它们补键。
+
+| 键 | 英文 | 上屏位置 |
+|---|---|---|
+| `cast.button.idle` | `Cast` | #cast-action（idle 时 HUD 隐藏） |
+| `cast.button.cast` | `Wait` | #cast-action（抛竿中，disabled） |
+| `cast.button.wait` | `Reel in` | #cast-action（等待中：收竿结束） |
+| `cast.button.reel` | `Hold to reel` | #cast-action（咬钩 / 收线：按住收线） |
+| `cast.button.caught` | `Look` | #cast-action（钓到） |
+| `cast.text.cast` | `The float arcs out toward the water.` | #cast-hud .txt（抛竿） |
+| `cast.text.wait` | `The float stands. Wait for a fish; there is no hurry.` | #cast-hud .txt（等待） |
+| `cast.text.bite` | `A bite. Reel in now.` | #cast-hud .txt（咬钩） |
+| `cast.text.reel` | `Keep holding. A little more line.` | #cast-hud .txt（收线） |
+| `cast.text.caught` | `It came up.` | #cast-hud .txt（钓到） |
+| `cast.toast.bite` | `The float dipped. Reel in.` | toast（咬钩瞬间） |
+| `cast.toast.noSpot` | `No clear spot on the water.` | toast（找不到落点） |
+| `cast.toast.cancelled` | `Reeled in. The water settles again.` | toast（收竿） |
+| `cast.toast.pondFull` | `The pond is full at 60. This one can only be released.` | toast（池满仍点 Keep） |
+| `cast.toast.kept` | `{name} swims into the pond.` | toast（Keep 成功） |
+| `cast.toast.released` | `You put it back. It flicks its tail and swims off.` | toast（钓鱼卡 Release） |
+| `cast.card.kicker` | `One cast. You brought one up.` | #cast-card .k |
+| `cast.card.namePlaceholder` | `Give it a name` | #cast-card input 的 placeholder |
+| `cast.card.randomName` | `Another name` | #cast-card「换个名字」 |
+| `cast.card.keep` | `Keep` | #cast-card 主按钮 |
+| `cast.card.release` | `Release` | #cast-card 次按钮（T12 起先弹确认） |
+| `cast.card.note` | `Pond {count}/60. Nothing is locked, nothing is spent, no countdown.` | #cast-card .note |
+| `cast.card.paletteAria` | `Pattern: {name}` | #cast-card .sw 七个花色圆点的 aria-label（现在没有） |
+
+### 8.4 `album` · Album / Firsts 页 / pond.json
+
+统计格、食量榜、「画过的鱼」页、导入导出与署名。导入错误串由 `pond-save.ts` 的 `importPondText().error` 带到 Garden 的 toast，所以放在这里而不是 `garden.*`。
+
+| 键 | 英文 | 上屏位置 |
+|---|---|---|
+| `album.stat.fish` | `koi` | Album 统计格标签 |
+| `album.stat.casts` | `casts` | Album 统计格标签 |
+| `album.stat.keeps` | `kept` | Album 统计格标签 |
+| `album.stat.releases` | `released` | Album 统计格标签 |
+| `album.stat.releasedFish` | `returned` | Album 统计格标签 |
+| `album.stat.firsts` | `firsts` | Album 统计格标签 |
+| `album.rankRow` | `{name}, {eaten} grains` | 食量榜每行 |
+| `album.credit` | `Artwork and simulation: MoYu (YYTT20261026), adapted. Water and field recordings: jackthemurray (CC0), Shyamal (CC0), Gravity Sound, "Leaves in the Wind", CC BY 4.0.` | Album 署名行 .g-credit |
+| `album.drawn.heading` | `Drawn koi` | Album「画过的鱼」页标题（T16 新增） |
+| `album.drawn.empty` | `No drawn koi yet. Grind some ink at the desk and draw one.` | 「画过的鱼」空态 |
+| `album.drawn.returnToPond` | `Back to the pond` | 「画过的鱼」每条的操作 |
+| `album.drawn.returnedToPond` | `{name} is back in the pond.` | toast（放回池塘后） |
+| `album.drawn.born` | `Born {date}` | 「画过的鱼」缩略图下的生日 |
+| `album.export.button` | `Export pond.json` | Album「导出」按钮 |
+| `album.export.done` | `The pond is yours now. You can also pass it on.` | toast（导出后） |
+| `album.import.button` | `Import pond.json` | Album「导入」按钮 |
+| `album.import.badJson` | `The JSON could not be parsed.` | toast（导入：JSON 解析失败） |
+| `album.import.notPond` | `The file is not a pond.json object.` | toast（导入：不是对象） |
+| `album.import.noName` | `A koi record has no name.` | toast（导入：鱼记录缺名字） |
+| `album.import.noFish` | `No usable koi records` | toast（导入：没有可用鱼） |
+| `album.import.done` | `pond.json imported. The pond picks up where it left off.` | toast（导入成功） |
+| `album.import.failed` | `Import failed: {error}` | toast（导入异常） |
+
+### 8.5 `draw` · 研墨画鱼
+
+Paper 案上入口与画鱼对话框。提交校验只有两条（≥ 2 笔、墨迹 ≥ 3%），对应 `hint.*` 两句；不做「像不像」的判断，也不为它写句子。
+
+| 键 | 英文 | 上屏位置 |
+|---|---|---|
+| `draw.entry` | `Draw a koi` | Paper 案上入口 button#draw-fish（aria-label + 可见文字） |
+| `draw.title` | `Draw a koi` | #draw-dialog 的 h2（aria-labelledby 指向它） |
+| `draw.sub` | `It need not look like a koi. In water, it becomes one.` | #draw-dialog 副标题 |
+| `draw.paperAria` | `Drawing paper` | 画布纸面的 aria-label |
+| `draw.previewAria` | `Preview of the koi` | 预览小窗的 aria-label |
+| `draw.close` | `Close` | draw 对话框 × 关闭键的 aria-label |
+| `draw.brush.thin` | `Thin` | 笔三档按钮 |
+| `draw.brush.medium` | `Medium` | 笔三档按钮 |
+| `draw.brush.thick` | `Thick` | 笔三档按钮 |
+| `draw.tool.undo` | `Undo` | 工具按钮 |
+| `draw.tool.clear` | `Clear` | 工具按钮 |
+| `draw.tool.eraser` | `Erase` | 工具按钮 |
+| `draw.tool.guide` | `Faint guide` | 「淡引导线」开关 |
+| `draw.ink.pineSoot` | `Pine soot` | 墨色圆点 aria-label |
+| `draw.ink.cinnabar` | `Cinnabar` | 墨色圆点 aria-label |
+| `draw.ink.ochre` | `Ochre` | 墨色圆点 aria-label |
+| `draw.ink.indigo` | `Indigo` | 墨色圆点 aria-label |
+| `draw.ink.gamboge` | `Gamboge` | 墨色圆点 aria-label |
+| `draw.ink.custom` | `Custom` | 自定义取色的 aria-label |
+| `draw.signPlaceholder` | `Sign it (optional)` | 署名输入框 placeholder |
+| `draw.namePlaceholder` | `Name it (optional)` | 名字输入框 placeholder |
+| `draw.submit` | `Into the pond` | 对话框主按钮（校验不过时 disabled） |
+| `draw.cancel` | `Not now` | 对话框次按钮 |
+| `draw.hint.oneStroke` | `One more stroke` | 校验提示（笔画 < 2） |
+| `draw.hint.tooSmall` | `A few more strokes, a little larger` | 校验提示（墨迹 < 3%） |
+| `draw.hint.tooMuchInk` | `That is a lot of ink. Clear a few strokes.` | 校验提示（画迹超出存档上限，提交禁用） |
+| `draw.toast.swim` | `It moved.` | toast（手绘鱼入池） |
+| `draw.toast.pondFull` | `The pond is full. Take one back to the paper, or release a koi.` | toast（入池时池满） |
+| `draw.toast.quota` | `This one stays on the paper for now.` | toast（localStorage 配额异常） |
+| `draw.toast.returned` | `Back on the paper. Bring it back whenever you like.` | toast（收回纸页） |
+| `draw.transition.skip` | `Tap anywhere to skip` | 入池过渡层的提示（点任意处跳过） |
+
+### 8.6 `terms` · 术语
+
+两个房间共用的一张词表：季节、天气、房间、花色、月相、昼夜、鱼名、开关。代码里不要再出现第二份枚举。
+
+| 键 | 英文 | 上屏位置 |
+|---|---|---|
+| `terms.season.spring` | `Spring` | Esc #menu-season 值、季节条文字、Garden 状态行 / 四季面板 / toast |
+| `terms.season.summer` | `Summer` | 同上 |
+| `terms.season.autumn` | `Autumn` | 同上 |
+| `terms.season.winter` | `Winter` | 同上 |
+| `terms.weather.dry` | `Dry` | Esc #menu-weather 值 |
+| `terms.weather.drizzle` | `Drizzle` | Esc #menu-weather 值 |
+| `terms.weather.rain` | `Rain` | Esc #menu-weather 值 + Garden 天气面板 / 状态行 / toast |
+| `terms.weather.snow` | `Snow` | Esc #menu-weather 第四档 + Garden 天气面板 |
+| `terms.weather.sunny` | `Sunny` | Garden 天气面板 / 状态行 / toast |
+| `terms.weather.cloudy` | `Cloudy` | Garden 天气面板 / 状态行 / toast |
+| `terms.room.paper` | `Paper` | 房间切换 #room-switch 的 tab 文字 |
+| `terms.room.garden` | `Garden` | 房间切换 tab 文字 |
+| `terms.palette.kohaku` | `Kohaku` | 鱼列表 {palette}、钓鱼卡花色 aria-label |
+| `terms.palette.sanke` | `Sanke` | 同上 |
+| `terms.palette.ogon` | `Ogon` | 同上 |
+| `terms.palette.utsuri` | `Shiro Utsuri` | 同上 |
+| `terms.palette.tancho` | `Tancho` | 同上 |
+| `terms.palette.karasu` | `Karasu` | 同上 |
+| `terms.palette.benigoi` | `Benigoi` | 同上 |
+| `terms.palette.koi` | `Koi` | 鱼列表 {palette} 兜底 |
+| `terms.moon.new` | `new moon` | #garden-status 第 2 行的 {moon} |
+| `terms.moon.waxingCrescent` | `waxing crescent` | 同上 |
+| `terms.moon.firstQuarter` | `first quarter` | 同上 |
+| `terms.moon.waxingGibbous` | `waxing gibbous` | 同上 |
+| `terms.moon.full` | `full moon` | 同上 |
+| `terms.moon.waningGibbous` | `waning gibbous` | 同上 |
+| `terms.moon.lastQuarter` | `last quarter` | 同上 |
+| `terms.moon.waningCrescent` | `waning crescent` | 同上 |
+| `terms.daylight.day` | `day` | #garden-status 第 1 行的 {day} |
+| `terms.daylight.night` | `night` | 同上 |
+| `terms.fishNameDefault` | `Grainbud` | Esc #menu-name 默认值、Paper 名牌默认名 |
+| `terms.fishNameUnnamed` | `Unnamed` | 存档里没有名字时的兜底名 |
+| `terms.fishNames.fairday` | `Fairday` | 随机名单第 1 个 |
+| `terms.fishNames.grainbud` | `Grainbud` | 随机名单第 2 个（= 默认名） |
+| `terms.fishNames.cinnabar` | `Cinnabar` | 随机名单第 3 个 |
+| `terms.fishNames.rainy` | `Rainy` | 随机名单第 4 个 |
+| `terms.fishNames.whitedew` | `Whitedew` | 随机名单第 5 个 |
+| `terms.fishNames.marigold` | `Marigold` | 随机名单第 6 个 |
+| `terms.fishNames.seedling` | `Seedling` | 随机名单第 7 个 |
+| `terms.fishNames.moongazer` | `Moongazer` | 随机名单第 8 个 |
+| `terms.fishNames.firstleaf` | `Firstleaf` | 随机名单第 9 个 |
+| `terms.fishNames.jadefloat` | `Jadefloat` | 随机名单第 10 个 |
+| `terms.fishNames.moonmirror` | `Moonmirror` | 随机名单第 11 个 |
+| `terms.fishNames.crimsondot` | `Crimsondot` | 随机名单第 12 个 |
+| `terms.fishNames.springwater` | `Springwater` | 随机名单第 13 个 |
+| `terms.fishNames.amber` | `Amber` | 随机名单第 14 个 |
+| `terms.fishNames.pineink` | `Pineink` | 随机名单第 15 个 |
+| `terms.fishNames.peachbud` | `Peachbud` | 随机名单第 16 个 |
+| `terms.fishNames.longpeace` | `Longpeace` | 随机名单第 17 个 |
+| `terms.fishNames.ripple` | `Ripple` | 随机名单第 18 个 |
+| `terms.fishNames.gleanlight` | `Gleanlight` | 随机名单第 19 个 |
+| `terms.fishNames.dawndew` | `Dawndew` | 随机名单第 20 个 |
+| `terms.fishNames.minorheat` | `Minorheat` | 随机名单第 21 个 |
+| `terms.fishNames.asyouwish` | `Asyouwish` | 随机名单第 22 个 |
+| `terms.fishNames.roundy` | `Roundy` | 随机名单第 23 个 |
+| `terms.fishNames.roamer` | `Roamer` | 随机名单第 24 个（只有上游名单有） |
+| `terms.on` | `On` | Esc #menu-sound 的可见值 |
+| `terms.off` | `Off` | 同上 |
+
+### 8.7 `firsts` · Firsts 说明句
+
+存档 `album.firsts` 只存 `key → ISO 日期`（设计 §5）。这里是展示句，每句都含 `{date}`；`date` 由调用方格式化成 `YYYY-MM-DD` 再传入。取键用 `COPY.koi.firsts[key] ?? COPY.koi.firsts.unknown`，未知键不要把裸键名上屏。
+
+| 键 | 英文 | 上屏位置 |
+|---|---|---|
+| `firsts.visit` | `First visit on {date}.` | Album › Firsts |
+| `firsts.firstCast` | `First cast on {date}.` | Album › Firsts |
+| `firsts.firstKeep` | `First koi kept on {date}.` | Album › Firsts |
+| `firsts.firstRelease` | `First release on {date}.` | Album › Firsts |
+| `firsts.firstNight` | `First night by the pond on {date}.` | Album › Firsts |
+| `firsts.firstSnow` | `First snow fell on {date}.` | Album › Firsts |
+| `firsts.firstPaint` | `First koi painted on {date}.` | Album › Firsts |
+| `firsts.firstLantern` | `First lantern set adrift on {date}.` | Album › Firsts |
+| `firsts.drawn` | `First koi drawn on {date}.` | Album › Firsts（T15 新增） |
+| `firsts.drawnSwim` | `A drawn koi swam for the first time on {date}.` | Album › Firsts（T15 新增） |
+| `firsts.spring` | `First spring on {date}.` | Album › Firsts（存档键就是 spring） |
+| `firsts.summer` | `First summer on {date}.` | Album › Firsts |
+| `firsts.autumn` | `First autumn on {date}.` | Album › Firsts |
+| `firsts.winter` | `First winter on {date}.` | Album › Firsts |
+| `firsts.migrated` | `Moved over from the old MoYu pond on {date}.` | Album › Firsts |
+| `firsts.import` | `Came back from pond.json on {date}.` | Album › Firsts |
+| `firsts.unknown` | `A first, on {date}.` | Album › Firsts 的兜底（存档里出现表外键） |
+| `firsts.firstOffspring` | `First offspring on {date}.` | P1 血缘，本轮无代码 |
+| `firsts.generation3` | `Third generation on {date}.` | P1 血缘，本轮无代码 |
+
+
+---
+
+## 9. 术语表（`/koi`）
+
+> 四站共用词沿用 §2；这里是 `/koi` 专属。英文以本表为准，代码里的枚举一律取 `COPY.koi.terms.*`，不再出现第二份词表。
+
+| 中文 | 英文 | 键 | 备注 |
+|---|---|---|---|
+| 锦鲤（原生） | Koi | — | 单复数同形；不写 kois |
+| 手绘鱼（研墨画出来的） | Drawn koi | `album.drawn.heading` | 鱼身上点画的叫 hand-painted（marks），不是 drawn koi |
+| Paper 房间（水墨池） | Paper | `terms.room.paper` | |
+| Garden 房间（四季池塘） | Garden | `terms.room.garden`、`garden.title` | |
+| 抛一竿 / 钓鱼 | One Cast | `garden.dock.cast`、`cast.*` | 按钮写 `Cast` / `Reel in` / `Hold to reel` |
+| 留下 | Keep | `cast.card.keep` | 钓到的鱼入池 |
+| 放生 | Release | `cast.card.release`、`garden.panel.release`、`garden.confirm.releaseOk` | 二次确认；手绘鱼不可放生 |
+| 研墨画鱼 | Draw a koi | `draw.entry`、`draw.title` | Paper 案上入口 |
+| 图鉴 / 相册 | Album | `garden.dock.album`、`garden.panel.albumTitle` | 「不是图鉴」→ `Not a catalogue` |
+| 第一次 | Firsts | `garden.panel.firstsHeading` | 说明句在 `firsts.*`；存档只存 key → ISO 日期 |
+| 春 / 夏 / 秋 / 冬 | Spring / Summer / Autumn / Winter | `terms.season.*` | 英式 Autumn，不用 Fall |
+| Paper 天气 | Dry / Drizzle / Rain / Snow | `terms.weather.*` | |
+| Garden 天气 | Sunny / Cloudy / Rain / Snow | `terms.weather.*` | `snow` 两边同义 |
+| 默认鱼名（小满） | Grainbud | `terms.fishNameDefault` | 节气「小满」英译，可改；改名先改这里 |
+| 未命名 | Unnamed | `terms.fishNameUnnamed` | |
+| 花色（红白 / 大正三色 / 黄金 / 白写 / 丹顶 / 墨鲤 / 纯红） | Kohaku / Sanke / Ogon / Shiro Utsuri / Tancho / Karasu / Benigoi | `terms.palette.*` | 键 = 上游 `PALETTES[i].kind`；兜底 `Koi` |
+| 月相八档 | new moon … waning crescent | `terms.moon.*` | 小写，因为拼在状态行中间 |
+| 性格（贪 / 怯 / 独 / 亲 / 随缘） | Greedy / Timid / Loner / Friendly / Easygoing | `garden.temper.*` | |
+| 收回纸页 / 放回池塘 | Back to the paper / Back to the pond | `garden.panel.takeBack`、`album.drawn.returnToPond` | 手绘鱼专属 |
+| 投喂 | Feed | `garden.dock.feed` | 九粒 → `nine grains` |
+| 换色（花色） | Pattern | `cast.card.paletteAria` | 鱼列表的「换」按钮是 `New pattern` |
+| 昼 / 夜 | day / night | `terms.daylight.*` | 小写，拼在状态行里 |
+| 声音开关 | Sound / Muted | `garden.dock.soundOn` / `garden.dock.soundOff` | Esc 菜单的通用档位仍是 `On` / `Off` |

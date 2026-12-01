@@ -1,8 +1,8 @@
 # Koi One Pond 实施记录
 
-> 2026-11-30 · 交付版
-> 方案依据：`docs/KOI-MOYU-ONE-HTML-EVAL.md`、`docs/KOI-MOYU-FUSION-PLAN.md`。
-> 口径：一个 HTML、一个 URL、两个 canvas、同一时刻只有一个渲染器；桌面端暂不做。
+> 2026-12-01 · host 形态交付版（2026-11-30 的双 canvas 版已被本轮替换，见 §1 末尾的历史注记）
+> 方案依据：`docs/KOI-MOYU-ONE-HTML-EVAL.md`、`docs/KOI-MOYU-FUSION-PLAN.md`、`docs/KOI-ADJUST-SYSTEM-DESIGN.md`。
+> 口径：一个 HTML、一个 URL、**一块 canvas、一个 WebGL2 上下文**；Garden 是 koi-pond 零件的 host，不是第二个渲染器。
 
 ---
 
@@ -10,32 +10,35 @@
 
 `/koi` 现在是一个可独立打开的单文件：
 
-- **Paper Room**：保留原有 ink / watercolour / real 三画法、11 尾水墨鱼、MENU 控制、40 秒 Keep。
-- **Garden Room**：MoYu 四季底图 + raw WebGL2 水体，24–60 尾锦鲤、7 种花色、命名/手绘/放生、九粒投喂、食量榜、天气、月相、环境音、河灯。
+- **Paper Room**：ink / watercolour / real 三画法、11 尾水墨鱼、MENU 控制、40 秒 Keep。
+- **Garden Room**：MoYu 四季底图 + 同一块 GL 上的池塘场景，24 尾原生锦鲤起（上限 60）、7 种花色、命名/手绘/放生、九粒投喂、食量榜、天气、月相、环境音、河灯。
 - **One Cast**：抛竿 → 等待 → 咬钩 → 收线 → Keep / Release；没有倒计时、没有失败、没有体力/货币。
+- **研墨画鱼**：Paper 案上的 `Draw a koi` → 对话框里真画 → 提交后写进同一份存档，鱼飞进 Garden 入池（FR-SWM-003）。
 - **Pond Album / Firsts**：记录推门、抛竿、留下、放生、雪、夜、手绘、河灯、导入、迁移和四季初见。
 - **`pond.json`**：导出/导入同一份 `PondSave`，旧 `bichi-pond-v1` / `xitan-pond-v1` / `bitan-pond-v1` 自动迁移。
-- **零外部请求**：Paper/Garden 代码、四张 1080p 四季图、缩略图、荷花/漂浮物、三段 Opus 音频全部内联。
+- **零外部请求**：两个房间的代码、四张 1080p 四季图、缩略图、荷花/漂浮物、三段 Opus 音频全部内联。
 
-当前产物：
+当前产物（2026-12-01 实测）：
 
-- `dist/koi/index.html`：**4,487,158 B**（构建自 `paper-ink + koi-pond`，低于 6MB 目标）。
-- `dist/koi/` 下只有 `index.html`，没有 `garden/index.html`；`?room=garden` 只是同一文件的首屏状态。
+- `dist/koi/index.html`：**4,524,200 B**（构建自 `paper-ink + koi-pond`，低于 6MB 目标）。
+- `dist/koi/` 下只有 `index.html`；`?room=garden` 是同一文件的首屏状态，不是第二个页面。
 
 ---
 
-## 1. 为什么是双 canvas
+## 1. 一个上下文，两个房间
 
-现有 `shared/stage/stage.ts` 的 `validateParts()` 用 `E_MULTI_GL` 禁止第二个 GL 通道；Paper 的 zz85 Three 与 Garden 的 MoYu raw WebGL2 各自需要独立上下文。硬合并需要重写其中一套 renderer，预计多 8–12 天，并直接威胁 Paper 的 12ms 预算与 Garden 的 30fps。
+`shared/stage/stage.ts` 的 `validateParts()` 用 `E_MULTI_GL` 禁止第二个 GL 通道，而 Paper 的 zz85 Three 与 Garden 的 MoYu raw WebGL2 原本各要一套上下文。本轮不再绕开这条约束，改为**收编**：
 
-因此：
+- `koi-pond` 零件持有唯一的 `WebGLRenderer` 与 `#stage` 上的那个 GL 上下文；
+- 站点通过 `setKoiHost(factory)` 注册一个**工厂**（`sites/koi/garden.ts` 的 `createGardenHost(pond, hooks)`，返回 `(env) => KoiHost | null`）；零件在第一次真的收到 `room:garden` 时才调用它建宿主（懒建，paper 首屏不付 Garden 的初始化开销）；
+- host 拿到的 `env` 是 `{ canvas, gl, threeRenderer }`，自己**不建上下文、不改画布尺寸、不丢上下文**；像素尺寸与 dpr 仍由零件统一决定（`host.resize(w, h, dpr)`）；
+- 帧只有一个来源：`part.draw(frame)`。`room === 'garden'` 时它把 `render(t, dt, frame)` 交给 host 后直接 return，三个风格那一侧一帧都不跑；回 paper 时先把 GL 状态归零（`renderer.resetState()` + 解绑 0–5 号纹理单元），再让 paper 场景继续画。
 
-- Paper 继续用 `#stage` + `#gl`；
-- Garden 用独立的 `#garden` WebGL2 canvas；
-- 房间切换时 `paper` 的 stage 与 Garden 的 rAF 只有一个在跑；
-- 回 Paper 时显式 `setRenderScale(1)` + 关闭 autoScale，避免 Garden 暂停期间墙钟跳变把水墨掉到 0.55。
+房间切换因此是一条 `body.dataset.room` + 一个 `room:paper` / `room:garden` cue，不是两套 rAF 的开关。
 
-这不是“两个 app 并排”，是一个 HTML 里的两个房间。
+> **历史注记（2026-11-30，已不再成立）**：上一版是「Paper 用 `#stage`+`#gl`、Garden 用独立 `#garden` canvas，两个 rAF 只有一个在跑，回 Paper 时显式 `setRenderScale(1)` + 关 autoScale」。那段写法依赖两个上下文，与 `E_MULTI_GL` 冲突；本轮改完后 `#garden` canvas 不再存在，autoScale 也不再被手动关闭。
+>
+> 副作用：`shared/stage/stage.ts` 的能力探针在拿到 webgl2 后显式 `WEBGL_lose_context.loseContext()`，否则每个页面会多占一个上下文，「整场只有一个」的计数门会把它数进去。
 
 ---
 
@@ -43,20 +46,21 @@
 
 | 文件 | 作用 |
 |---|---|
-| `sites/koi/attach.ts` | Paper 房间：四季、雪、命名鱼、房间切换、40s Keep、菜单接线 |
-| `sites/koi/garden.ts` | Garden 房间：MoYu runtime 适配、24–60 尾池、One Cast、鱼面板、Album、天气/四季/夜、手绘、导出导入、音频 |
-| `sites/koi/pond-save.ts` | 唯一存档 `koi-pond-v1`、旧键迁移、`pond.json`、Firsts |
-| `sites/koi/garden-ui.html` | Garden 的静态空容器：`#garden`、dock、panel、cast layer、两个 dialog |
-| `sites/koi/garden-ui.css` | Garden / Paper 季节条 / Paper 雪 / 移动端 bottom sheet |
-| `shared/parts/koi-pond/index.ts` | Paper 的新增 `season`、`cue('season:...')`、dispose |
+| `sites/koi/attach.ts` | 站点范围：存档 v2 读写、房间切换与门厅、Paper 四季/雪/名牌/40s Keep、Esc 菜单八项（含 Look → `body.dataset.koiStyle`）、`?style=` / `?room=` / `?season=` / `?weather=` 深链接、画鱼入口与入池过渡 |
+| `sites/koi/garden.ts` | Garden 的 **host 实现**：`createGardenHost()` 工厂 → `GardenHost`（`render/resize/addDrawnFish/hasFish/isReady/setLod/applySeason/applyWeather/dispose`）、24–60 尾池、One Cast、鱼面板、Album、天气/四季/夜、手绘、导出导入、音频 |
+| `sites/koi/pond-save.ts` | 唯一存档 `koi-pond-v1`（`PondSave.version === 2`）、旧键迁移、`pond.json`、Firsts、`art` 守卫（>200 笔或 >4096 B 丢画留鱼） |
+| `sites/koi/ink-fish.ts` | 手绘鱼几何：`centerEnvelope` 裁决 v3、`rasterize`、`ribbon`（16 段，钳制 [3.5, 14]）、`inkCoverage` |
+| `sites/koi/draw-dialog.ts` | 研墨画鱼对话框：笔触采样、橡皮、预览呼吸（跟着 `handle.onFrame`，开盘订阅 / 关盘释放）、提交 `koi:draw:submit` |
+| `sites/koi/garden-ui.html` | Garden 的**静态 UI 覆盖层**：dock、panel、cast layer、loading、三个 dialog。**没有 canvas** |
+| `sites/koi/garden-ui.css` / `draw-ui.css` | Garden / Paper 季节条 / Paper 雪 / 移动端 bottom sheet；画鱼对话框与入池过渡 |
+| `shared/parts/koi-pond/index.ts` | 唯一 GL 宿主：host 注册与懒建、`draw()` 里 garden 分支、`resetGl()`、`setStyle` / `setLod` / `applySeason` |
 | `shared/parts/koi-pond/modules/surface-ecology.ts` | 换季只重建生态层，不重建水体/鱼群/RT |
-| `shared/parts-library/koi/surface.js` | 补 `dispose()`，释放换季旧 pad geometry/material |
-| `shared/parts-library/moyu/*.js` | 从 MoYu `e0e937c` vendored 的 `core/art/gl/scene/audio` IIFE runtime |
-| `shared/sites/build.mjs` | `__KOI_ASSETS__` data URL 注入、Garden CSS/HTML 拼装 |
-| `shared/sites/copy.mjs` | `menu-season`、`menu-name` 两个 Paper 菜单项 |
-| `assets/koi-moyu/` | 1080p WebP / thumb / sprites / Opus / CREDITS |
+| `shared/parts-library/moyu/*.js` | 从 MoYu `e0e937c` vendored 的 `core/art/gl/scene/audio` IIFE runtime（本轮撤回 ribbon 几何分支，几何回到 `art.js` 的口径） |
+| `shared/sites/build.mjs` | `__KOI_ASSETS__` data URL 注入、Garden HTML/CSS 与 `draw-ui.css` 拼装 |
+| `shared/sites/shell.ts` | `onFrame` 返回 unsubscribe（画鱼对话框关盘时释放）、`UI.bootError` |
+| `sites/koi/*` 的 copy | 全部上屏文字只取 `shared/sites/copy.mjs` 的 `COPY.koi`（280 叶，见 `docs/COPY-SITES.md` §8） |
 
-`pond.json` 的稳定形状：`version`、`room`、`paper{season,weather,fishName,...}`、`garden{season,weather,night,names,turtles,crabs,butterflies,sound,fish}`、`album{firsts,casts,keeps,releases,releasedFish,lastCastAt}`。
+`pond.json` 的稳定形状：`version`、`room`、`paper{season,weather,fishName,...}`、`garden{season,weather,night,names,...,fish}`、`album{firsts,casts,keeps,releases,releasedFish,lastCastAt,drawn}`。
 
 ---
 
@@ -73,44 +77,45 @@ Album 页底部的 credit 文案是 `Artwork / simulation: MoYu (YYTT20261026), 
 
 ---
 
-## 4. 真机验证
-
-全部在当前构建上跑过：
+## 4. 验收（2026-12-01 实测）
 
 | 门 | 结果 |
 |---|---|
-| `npm run typecheck` | 通过 |
-| `node shared/sites/build.mjs --only koi` | 通过；4,487,158 B |
-| `npm run verify:sites` | PASS 132/132；单 script、无外链、零件 id、双 canvas、指针边界、文案来源 |
-| `npm run verify:dom` | PASS 91/91；koi 14 个菜单项、0 注入、纸面 on |
-| `npm run verify:site` | PASS 49/49；koi ready、fps 56.9、std 49.7 |
-| `npm run verify:koi-keep` | PASS 6/6；38.9s 出现 Keep，PNG 1280×720，1,533,845 B |
-| Garden 真机流程 | 24→25 尾 Keep、localStorage 4,850→5,094 B、toast “听雨 游进了池塘” |
-| Paper 回房 | `drawn 2/2`、`degraded []`、`renderScale 1`、60fps |
-| 移动端 | 390×844 Paper/Garden 首屏、8 项 dock 两行、Album bottom sheet |
-| 迁移 | 旧 `bichi-pond-v1` 1 尾鱼、冬季、夜、settings 正确迁移，`migrated/visit/winter` 进 Firsts |
+| `npx tsc --noEmit` | 0 错 |
+| `npm run build:sites` | 通过；koi **4,524,200 B** |
+| `npm run verify:sites` | **PASS 133/133**；单 script、无外链、零件 id、单 canvas、指针边界、文案来源 |
+| `npm run verify:dom` | **PASS 91/91**；koi 菜单项、0 注入、纸面 on |
+| `npm run verify:site` | **PASS 49/49**；koi ready / high / 59.9–60.0 fps / paperL\* 205.9–207.8 / std 49.9–52.7，Look 菜单与 `?style=` 深链接两条路径各一条断言 |
+| `npm run verify:stage` | **PASS**：stage-smoke 44/44、mutation-probe、field-in-stage 22/22 |
+| `npm run verify:koi-keep` | **PASS 6/6**；40s ± 8s 出现 Keep，导出 PNG 1280×720 |
+| `npm run verify:a2` | **PASS**：a2-studio 16/16、a2-export 11/11 |
+| `npm run verify:reuse` | 全绿（50/90/12/10/9）；surface.js 字节与 `LEGACY_PARTS_HASH` 与实测一致，无需重算 |
+| `npm run verify:koi` | **绿**：build → koi-copy 28/28 → koi-save-v2 70/70 → koi-draw 38/38 → koi-loop 59/59 → koi-runtime-copy 23/23 |
+| `npm run build:templates` / `build:studio` | koi 模板 584.6 KB（gzip 161.1 KB，限 1024 KB）、studio 17.8 KB / 5 templates |
+| 产物 CJK | `koi-runtime-copy` 在 Paper / 改名牌 / 画鱼 / Garden / 鱼面板 / Album / 季节面板七个界面取 `innerText` + `aria-label/title/placeholder/alt`，**CJK 0、越界 0** |
 
-补充验证：
+证据图：
 
-- Paper 命名：`#paper-name` → `name-dialog` → 存 `paper.fishName`，刷新后保留。
-- Paper 四季/雪：`#paper-season` 冬 → `paper.season=winter`；三次天气菜单 → `paper.weather=snow`、52 个 DOM 雪粒；刷新保留。
-- Garden 导出/导入：`pond.json` 24 尾、7,939 B；导入后 24 尾、`import` 与 `spring` 记录进入 Firsts、toast “pond.json 已导入，池塘重新接上”。
-- 手绘：pointer 在鱼身落 1 笔，`marks=1`、`firstPaint=true`、toast “这几笔留在鱼身上了”。
-- 音效：真实点击 dock sound → “声音”、`garden.sound=true`、toast “水声、风声和鸟鸣已经打开”；三段音频 base64 长度 176,480 / 85,472 / 35,196。
-- 放生：鱼面板放生后 24→23，`releases=1`、`firstRelease=true`。
+- `docs/evidence/koi-loop/`：`a0-paper.png`、`a1-garden.png`、`a2-garden.png`、`a3-garden.png`、`a3-paper.png`、`b-cast-bite.png`、`d-paper-season.png`、`d-garden-season.png`。
+- `docs/evidence/koi-draw/`：`draw-1-paper-entry.png`、`draw-2-dialog.png`、`draw-3-pond-drawn.png`、`draw-4-fish-panel.png`、`draw-5-album.png`、`pond-round-vs-flat.png` + `pond.json`（26 尾、2 条手绘、`stats.drawn=2`）。
+- `docs/evidence/plan-2026-11-25/`：`koi-keep-40s.png`、`koi-frame-40s.png` 由 `verify:koi-keep` 每次重生成。
 
-证据图在 `docs/evidence/koi-2026-11-30/`：
-
-- `paper-winter-snow.png` / `paper-name-winter-snow.png`
-- `garden-home.png` / `garden-cast.png`
-- `garden-album-latest.png` / `garden-winter.png` / `garden-snow-night.png`
-- `garden-fish-panel.png` / `paper-return.png`
-- `garden-mobile.png` / `garden-mobile-album.png` / `paper-mobile.png`
+一条测量注记（避免误读）：冷启动后第一次开页面时，首帧会把 `frameMs` EMA 拉到数百毫秒并触发 autoScale 降到 0.85；同一构建热态复测是 60 fps / `renderScale 1`，与 main 基线逐秒一致（`{59.7, 60.1, 60.0…}` vs `{59.8, 60.0, 60.0…}`）。所以那不是渲染回归，是 Edge 冷缓存下的一次性抖动。
 
 ---
 
-## 5. 已知边界（按当前口径）
+## 5. 已知边界与偏离
 
-- 桌面端（Wallpaper Engine / Windows / macOS / Android 壳）**未做**，这是用户明确暂不做的范围；4K 桌面衍生素材已经留在第三方素材区。
-- Paper 仍是原来的 11 尾水墨鱼，Garden 是 24–60 尾锦鲤；两端共享存档、季节、名字、Firsts，但 Paper 不把 Garden 的整群鱼画进纸面。Paper 的“一条命名鱼”是水墨池里的一个标签，不是第二套 fish renderer。
-- Garden 的 30fps 移动端预算按现有 1080p WebP 设计；真机低端机若掉帧，会走 MoYu 的 2D fallback / 降档路径，不在此次验收机型范围内。
+**按当前口径不做**
+
+- 桌面端（Wallpaper Engine / Windows / macOS / Android 壳）**未做**，4K 桌面衍生素材留在第三方素材区。
+- Paper 仍是 11 尾水墨鱼，Garden 是 24–60 尾锦鲤；两端共享存档、季节、名字、Firsts，但 Paper 不把 Garden 的整群鱼画进纸面。Paper 的「一条命名鱼」是水墨池里的一个标签，不是第二套 fish renderer。
+- Garden 的帧率预算按现有 1080p WebP 设计；低端机走 MoYu 的 2D fallback / 降档路径。
+
+**与设计稿的偏离（需在验收时知道，不是遗漏）**
+
+- `light.widths` 用 ribbons / `BODY.half` 的比值收敛，而不是字面「不除以 14」；换了实现但保持逐列比例一致，v3 四条断言已覆盖。
+- LOD「粒子减半 / 同屏 30 尾」未实现：默认 24 尾、上限 60，`setLod` 只传到 host 与 `body.dataset.lod`。
+- 投喂手绘鱼出墨色粒子（T16）未做。
+- 测试基建口径变更：`tests/lib/with-prelude.mjs` 的 `data-gl-webgl2-all` 现在是「拿到过上下文且未被 lose 的 canvas 数」，累计成功次数另记在 `webgl2Calls`；旧口径与「all=1 且 lose=1」天然互斥。这是测试口径，不是产品代码。
+- `COPY.koiPond` 过渡别名**仍在**（`build.mjs` 三处、`tests/site-dom.mjs` 的 `copyKey`、`tests/koi-copy.mjs` 的 ④ 都还按旧名取）。删它要先改这三处，未在本轮做。

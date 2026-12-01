@@ -13,7 +13,7 @@
 <!-- STATUS:BEGIN -->
 <!-- 由 npm run docs:status 生成，勿手改；详见 docs/STATUS.md -->
 - 登记零件 **17 件**（`shared/parts/` 16 件，孤儿 4 件）· 预设 **18 个**（有专用 npm script 18 / 18）· 站 **4 个** · 模板 **5 套**。
-- 仍指向 v1 构建器的 npm script：`build:v1` `build:v1:readable`；浏览器门 20 条，统一走零依赖 CDP。
+- 仍指向 v1 构建器的 npm script：`build:v1` `build:v1:readable`；浏览器门 23 条，统一走零依赖 CDP。
 - 完整结构表、孤儿/README/bench 覆盖、预设与模板对照见 [`docs/STATUS.md`](./docs/STATUS.md)。
 <!-- STATUS:END -->
 

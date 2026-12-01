@@ -19,18 +19,18 @@
 |`abyss`|`L0`|`canvas2d`|2.1|3|496|有|无|预设 a2-deepsea a2-nebula · 模板 deepsea nebula||
 |`ascii-field`|`L2`|`canvas2d`|0.48|3|472|有|有|无|**是**|
 |`boids`|`L2`|`canvas2d`|0.7|2|246|有|无|无|**是**|
-|`bubbles`|`L2`|`canvas2d`|0.27|2|192|有|有|站 /still · 预设 a2-deepsea bubbles-probe still · 模板 deepsea||
+|`bubbles`|`L2`|`canvas2d`|0.27|2|195|有|有|站 /still · 预设 a2-deepsea bubbles-probe still · 模板 deepsea||
 |`dandelion`|`L2`|`canvas2d`|2.2|4|407|有|无|无|**是**|
 |`field-ground`|`L0`|`canvas2d`|3.5|7|559|有|有|预设 field field-l0||
-|`hug-meadow`|`L1`|`world`|4|16|534|有|无|站 /hug · 预设 hug||
-|`koi-pond`|`L1`|`world`|8.5|52|1083|有|无|站 /koi · 预设 koi koi-nolimit · 模板 koi||
+|`hug-meadow`|`L1`|`world`|4|16|651|有|无|站 /hug · 预设 hug||
+|`koi-pond`|`L1`|`world`|8.5|52|1381|有|无|站 /koi · 预设 koi koi-nolimit · 模板 koi||
 |`nebula`|`L1`|`gl`|2.4|4|677|有|无|预设 a2-nebula · 模板 nebula||
-|`paper-ink`|`L0`|`canvas2d`|1.3|2|561|有|有|站 /koi /license · 预设 ink koi koi-nolimit room · 模板 koi||
+|`paper-ink`|`L0`|`canvas2d`|1.3|2|563|有|有|站 /koi /license · 预设 ink koi koi-nolimit room · 模板 koi||
 |`pixel-post`|`L4`|`canvas2d`|1.85|2|363|有|有|站 /license /still · 预设 a2-deepsea a2-nebula field ink room still · 模板 deepsea nebula||
 |`still-sink`|`L3`|`canvas2d`|0.6|1|76|有|无|站 /still · 预设 a2-deepsea still · 模板 deepsea||
 |`sun`|`L3`|`canvas2d`|0.3|1|98|有|无|无|**是**|
 |`temple`|`L1`|`gl`|7.5|18|443|有|无|预设 a2-gate a2-temple · 模板 temple gate||
-|`tide-medium`|`L0`|`canvas2d`|1.8|3|452|有|有|站 /still · 预设 bubbles-probe still tide-a tide-b tide-c||
+|`tide-medium`|`L0`|`canvas2d`|1.8|3|747|有|有|站 /still · 预设 bubbles-probe still tide-a tide-b tide-c||
 |`voxel-world`|`L1`|`gl`|9|0|2663|有|有|站 /still · 预设 still||
 
 孤儿 4 件：`ascii-field` `boids` `dandelion` `sun`。有 README.md 的 16 / 16，有 bench.mjs 的 7 / 16。
@@ -75,7 +75,7 @@
 |`/hug`|Hug|`field`|9|`hug-meadow`|`sites/hug/attach.ts`|已登记；产物 `dist/hug/index.html`；零件 id 序列相同的预设：`hug`|
 |`/koi`|Koi Pond|`ink`|12|`paper-ink` `koi-pond`|`sites/koi/attach.ts`|已登记；产物 `dist/koi/index.html`；零件 id 序列相同的预设：`koi` `koi-nolimit`|
 |`/license`|License|`room`|8|`paper-ink` `pixel-post`（带 opts）|`sites/license/index.ts`|已登记；产物 `dist/license/index.html`；零件 id 序列相同的预设：`ink` `room`|
-|`/still`|Still|`tide`|12|`tide-medium` `voxel-world` `bubbles` `still-sink` `pixel-post`（带 opts）|`sites/still/attach.ts`|已登记；产物 `dist/still/index.html`；零件 id 序列相同的预设：`still`|
+|`/still`|Still|`tide`|12|`tide-medium`（带 opts） `voxel-world` `bubbles` `still-sink` `pixel-post`（带 opts）|`sites/still/attach.ts`|已登记；产物 `dist/still/index.html`；零件 id 序列相同的预设：`still`|
 
 ## 5. 模板（`TEMPLATES`，5 套）
 
@@ -92,7 +92,7 @@ Studio（`npm run build:studio` → `dist/studio/index.html`）读的是 `dist/t
 ## 6. npm script 事实（读 `package.json`）
 
 - 仍指向 v1 构建器 `shared/build/build.mjs` 的 script（2 个）：`build:v1` `build:v1:readable`。产物写 `dist/<id>.html`，与新体系不兼容。
-- 依赖 `tests/lib/browser.mjs` 的 script（20 个）：`bench:blend` `bench:gl` `bench:parts` `probe:still` `shot` `verify:a2` `verify:field` `verify:fingerprint` `verify:hug-long` `verify:input` `verify:koi-keep` `verify:license` `verify:license-long` `verify:long-stay` `verify:mobile` `verify:paper` `verify:readiness` `verify:site` `verify:state` `verify:still-takeaway`。2026-11-25 起 `browser.mjs` 已换成零依赖 CDP（`tests/lib/cdp-browser.mjs`），Windows/macOS/Linux 只要本机有 Edge/Chrome 即可跑；各门 `launch()` 只起一个浏览器，`close()` 收整棵进程树。
+- 依赖 `tests/lib/browser.mjs` 的 script（23 个）：`bench:blend` `bench:gl` `bench:parts` `probe:still` `shot` `verify:a2` `verify:field` `verify:fingerprint` `verify:hug-long` `verify:input` `verify:koi-draw` `verify:koi-keep` `verify:koi-loop` `verify:koi-runtime` `verify:license` `verify:license-long` `verify:long-stay` `verify:mobile` `verify:paper` `verify:readiness` `verify:site` `verify:state` `verify:still-takeaway`。2026-11-25 起 `browser.mjs` 已换成零依赖 CDP（`tests/lib/cdp-browser.mjs`），Windows/macOS/Linux 只要本机有 Edge/Chrome 即可跑；各门 `launch()` 只起一个浏览器，`close()` 收整棵进程树。
 - `verify:stage` 会由 `tests/stage-mutation.mjs` 原地改写 `shared/stage/stage.ts` 后还原；有人并发施工时不要跑。
 
 ---
