@@ -1,14 +1,34 @@
 // Shared pond state for the two rooms in one HTML file.
 //
 // Paper and Garden are not two products with two saves: they are two views of
-// one pond. The only persisted key is `koi-pond-v1`. The old MoYu key
-// `bichi-pond-v1` is imported once, so a person who already kept koi in MoYu
-// does not lose the pond when opening Garden.
+// one pond. The only persisted key is `koi-pond-v1` (the key keeps its old name so
+// an existing pond is found). The old MoYu keys `bichi-pond-v1` and friends are
+// imported once, so a person who already kept koi in MoYu does not lose the pond.
+//
+// Save format v2 (docs/KOI-ADJUST-SYSTEM-DESIGN.md section 5):
+//   PondSave { version: 2, season, paper { weather, fishName, fishPalette, fishSeed },
+//              garden { weather, night, names, turtles, crabs, butterflies, sound, fish[] },
+//              album  { firsts: Record<key, ISO>, casts, keeps, releases, releasedFish,
+//                       lastCastAt, drawings: string[], stats: Record<string, number> } }
+//   GardenFishSave gains art?, genome?, parents?, generation?, album?.
+// `season` is shared by both rooms (v1 had paper.season and garden.season; v1 and older
+// saves take it from paper.season). `firsts` values are ISO timestamps only: the v1
+// `ISO|note` form is migrated by dropping the note, the note text now comes from copy keys.
+
+import { COPY } from '../../shared/sites/copy.mjs';
+import { normalizeArt, type Art } from './ink-fish';
 
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 export type GardenWeather = 'sunny' | 'cloudy' | 'rain' | 'snow';
 export type PaperWeather = 'dry' | 'drizzle' | 'rain' | 'snow';
 export type Room = 'paper' | 'garden';
+
+/** Body of a garden fish: bred koi or hand-drawn. `palette`/`ink` are optional placeholders for the lineage work. */
+export interface FishGenome {
+  body: 'drawn' | 'koi';
+  palette?: number;
+  ink?: string;
+}
 
 export interface GardenFishSave {
   id?: string;
@@ -24,14 +44,26 @@ export interface GardenFishSave {
   seed?: number;
   eaten?: number;
   marks?: Array<{ x: number; y: number; r: number; color: string }>;
+  /** Hand-drawn strokes; absent for a bred koi. Dropped (fish kept) when it fails normalizeArt(). */
+  art?: Art;
+  genome?: FishGenome;
+  parents?: [string, string] | null;
+  generation?: number;
+  /** True while the drawn fish is back on its paper page and not swimming in the pond. */
+  album?: boolean;
 }
 
+/** Firsts that this format defines. Older saves may carry other keys (season names, firstCast, ...); they are kept. */
+export const FIRSTS_KEYS = ['visit', 'import', 'drawn', 'drawnSwim', 'migrated'] as const;
+export type FirstKey = (typeof FIRSTS_KEYS)[number];
+
 export interface PondSave {
-  version: 1;
+  version: 2;
   updatedAt: number;
   room: Room;
+  /** Shared by Paper and Garden. */
+  season: Season;
   paper: {
-    season: Season;
     weather: PaperWeather;
     /** The one koi in the ink pond that carries a name. */
     fishName: string;
@@ -39,7 +71,6 @@ export interface PondSave {
     fishSeed: number;
   };
   garden: {
-    season: Season;
     weather: GardenWeather;
     night: boolean;
     names: boolean;
@@ -50,36 +81,42 @@ export interface PondSave {
     fish: GardenFishSave[];
   };
   album: {
+    /** key -> ISO timestamp. */
     firsts: Record<string, string>;
     casts: number;
     keeps: number;
     releases: number;
     releasedFish: number;
     lastCastAt: number;
+    /** ids of drawn fish that are back on their paper page (a redundant index over garden.fish[].album). */
+    drawings: string[];
+    stats: Record<string, number>;
   };
 }
 
 export const POND_KEY = 'koi-pond-v1';
 export const POND_EVENT = 'koi:save';
+export const POND_VERSION = 2;
 
 const SEASONS: readonly Season[] = ['spring', 'summer', 'autumn', 'winter'];
 const GARDEN_WEATHER: readonly GardenWeather[] = ['sunny', 'cloudy', 'rain', 'snow'];
 const PAPER_WEATHER: readonly PaperWeather[] = ['dry', 'drizzle', 'rain', 'snow'];
 
+export { normalizeArt };
+
 export function defaultPond(): PondSave {
   return {
-    version: 1,
+    version: POND_VERSION,
     updatedAt: Date.now(),
     room: 'paper',
+    season: 'spring',
     paper: {
-      season: 'spring',
       weather: 'dry',
-      fishName: '小满',
+      fishName: COPY.koi.terms.fishNameDefault,
       fishPalette: 0,
       fishSeed: 1087,
     },
     garden: {
-      season: 'spring',
       weather: 'sunny',
       night: false,
       names: false,
@@ -96,6 +133,8 @@ export function defaultPond(): PondSave {
       releases: 0,
       releasedFish: 0,
       lastCastAt: 0,
+      drawings: [],
+      stats: {},
     },
   };
 }
@@ -124,7 +163,80 @@ function nameOf(value: unknown, fallback: string): string {
   return typeof value === 'string' && value.trim() ? value.trim().slice(0, 12) : fallback;
 }
 
-/** Coerce anything (old MoYu save, damaged JSON, imported file) into the current shape. */
+function countOf(value: unknown): number {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value as number)) : 0;
+}
+
+/** `2026-12-01T...|note` (v1) or a bare ISO timestamp -> ISO timestamp; anything else is dropped. */
+function isoDateOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const head = value.split('|')[0].trim();
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(head) || !Number.isFinite(Date.parse(head))) return null;
+  return new Date(head).toISOString();
+}
+
+function firstsOf(value: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    const iso = isoDateOf(raw);
+    if (iso) out[key] = iso;
+  }
+  return out;
+}
+
+function statsOf(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof raw === 'number' && Number.isFinite(raw)) out[key] = raw;
+  }
+  return out;
+}
+
+function stringsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((v): v is string => typeof v === 'string' && v.length > 0))];
+}
+
+/**
+ * Keep a fish record as it is (so every field the simulation knows about survives) and only
+ * vet the v2 fields. A damaged `art` is dropped while the fish stays, as a bred koi.
+ */
+function fishOf(raw: unknown): GardenFishSave | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const fish = raw as Record<string, unknown>;
+  if (typeof fish.name !== 'string') return null;
+  const out = { ...(fish as Record<string, unknown>) } as unknown as GardenFishSave;
+  // A fish without a usable art swims as a bred koi, whatever its genome claims.
+  let drawn = false;
+  if (fish.art !== undefined) {
+    const art = normalizeArt(fish.art);
+    if (art) { out.art = art; drawn = true; }
+    else delete out.art;
+  }
+  const genome = fish.genome as Partial<FishGenome> | undefined;
+  if (genome && typeof genome === 'object' && (genome.body === 'drawn' || genome.body === 'koi')) {
+    out.genome = {
+      body: drawn ? genome.body : 'koi',
+      ...(Number.isInteger(genome.palette) ? { palette: genome.palette } : {}),
+      ...(typeof genome.ink === 'string' ? { ink: genome.ink } : {}),
+    };
+  } else delete out.genome;
+  const parents = fish.parents;
+  if (Array.isArray(parents) && parents.length === 2 && parents.every((id) => typeof id === 'string')) {
+    out.parents = [parents[0], parents[1]];
+  } else if (parents === null) out.parents = null;
+  else delete out.parents;
+  const generation = fish.generation;
+  if (typeof generation === 'number' && Number.isInteger(generation) && generation >= 0) out.generation = generation;
+  else delete out.generation;
+  if (typeof fish.album === 'boolean') out.album = fish.album;
+  else delete out.album;
+  return out;
+}
+
+/** Coerce anything (v1 save, old MoYu save, damaged JSON, imported file) into the v2 shape. */
 export function normalizePond(raw: any): PondSave {
   const base = defaultPond();
   if (!raw || typeof raw !== 'object') return base;
@@ -143,19 +255,26 @@ export function normalizePond(raw: any): PondSave {
       ? source.settings
       : {};
 
+  const fish: GardenFishSave[] = [];
+  for (const item of migratedFish) {
+    if (fish.length >= 60) break;
+    const next = fishOf(item);
+    if (next) fish.push(next);
+  }
+
   return {
-    version: 1,
+    version: POND_VERSION,
     updatedAt: Number.isFinite(source.updatedAt) ? source.updatedAt : Date.now(),
     room: source.room === 'garden' ? 'garden' : 'paper',
+    // v1 keeps the season in paper.season; a pre-v1 MoYu save only has settings.season.
+    season: seasonOf(source.season ?? paper.season ?? migratedSettings.season, base.season),
     paper: {
-      season: seasonOf(paper.season, base.paper.season),
       weather: paperWeatherOf(paper.weather, base.paper.weather),
       fishName: nameOf(paper.fishName, base.paper.fishName),
       fishPalette: Number.isInteger(paper.fishPalette) ? Math.max(0, Math.min(6, paper.fishPalette)) : base.paper.fishPalette,
       fishSeed: Number.isFinite(paper.fishSeed) ? Math.floor(paper.fishSeed) : base.paper.fishSeed,
     },
     garden: {
-      season: seasonOf(garden.season ?? migratedSettings.season, base.garden.season),
       weather: gardenWeatherOf(garden.weather ?? migratedSettings.weather, base.garden.weather),
       night: boolOf(garden.night ?? migratedSettings.night, base.garden.night),
       names: boolOf(garden.names ?? migratedSettings.names, base.garden.names),
@@ -163,17 +282,19 @@ export function normalizePond(raw: any): PondSave {
       crabs: boolOf(garden.crabs ?? migratedSettings.crabs, base.garden.crabs),
       butterflies: boolOf(garden.butterflies ?? migratedSettings.butterflies, base.garden.butterflies),
       sound: boolOf(garden.sound ?? migratedSettings.soundOn, base.garden.sound),
-      fish: migratedFish.filter((fish: any) => fish && typeof fish.name === 'string').slice(0, 60),
+      fish,
     },
     album: {
-      firsts: album.firsts && typeof album.firsts === 'object' ? { ...album.firsts } : {},
-      casts: Number.isFinite(album.casts) ? Math.max(0, Math.floor(album.casts)) : 0,
-      keeps: Number.isFinite(album.keeps) ? Math.max(0, Math.floor(album.keeps)) : 0,
-      releases: Number.isFinite(album.releases) ? Math.max(0, Math.floor(album.releases)) : 0,
-      releasedFish: Number.isFinite(album.releasedFish) ? Math.max(0, Math.floor(album.releasedFish)) : 0,
+      firsts: firstsOf(album.firsts),
+      casts: countOf(album.casts),
+      keeps: countOf(album.keeps),
+      releases: countOf(album.releases),
+      releasedFish: countOf(album.releasedFish),
       lastCastAt: Number.isFinite(album.lastCastAt) ? album.lastCastAt : 0,
+      drawings: stringsOf(album.drawings),
+      stats: statsOf(album.stats),
     },
-  } as PondSave;
+  };
 }
 
 /** Read the pond, preferring the shared key and migrating MoYu's old save once. */
@@ -194,16 +315,16 @@ export function loadPond(): PondSave {
     }
   } catch { /* localStorage can be unavailable in a locked-down WebView */ }
   const pond = normalizePond(raw);
-  if (migrated) pond.album.firsts.migrated = `${new Date().toISOString()}|从 MoYu 的旧池塘搬过来`;
-  if (!pond.album.firsts.visit) pond.album.firsts.visit = `${new Date().toISOString()}|第一次推门`;
-  else if (!String(pond.album.firsts.visit).includes('|')) pond.album.firsts.visit = `${pond.album.firsts.visit}|第一次推门`;
+  const now = new Date().toISOString();
+  if (migrated && !pond.album.firsts.migrated) pond.album.firsts.migrated = now;
+  if (!pond.album.firsts.visit) pond.album.firsts.visit = now;
   if (migrated) savePond(pond);
   return pond;
 }
 
 /** Write the pond and notify the other room in the same HTML. */
 export function savePond(next: PondSave): PondSave {
-  next.version = 1;
+  next.version = POND_VERSION;
   next.updatedAt = Date.now();
   try { localStorage.setItem(POND_KEY, JSON.stringify(next)); } catch { /* keep the in-memory pond alive */ }
   try {
@@ -219,10 +340,10 @@ export function mutatePond(fn: (pond: PondSave) => void): PondSave {
   return savePond(pond);
 }
 
-/** Record a "first" without overwriting an earlier date. */
-export function recordFirst(pond: PondSave, key: string, note: string, at = new Date()): boolean {
+/** Record a "first" without overwriting an earlier date. The wording lives in the `firsts.<key>` copy key. */
+export function recordFirst(pond: PondSave, key: string, at = new Date()): boolean {
   if (pond.album.firsts[key]) return false;
-  pond.album.firsts[key] = `${at.toISOString()}|${note}`;
+  pond.album.firsts[key] = at.toISOString();
   return true;
 }
 
@@ -236,14 +357,14 @@ export function exportPondFile(): { name: string; text: string } {
 /** Import a pond.json. Returns an error string instead of replacing a good pond with bad data. */
 export function importPondText(text: string): { ok: true; pond: PondSave } | { ok: false; error: string } {
   let raw: any;
-  try { raw = JSON.parse(text); } catch { return { ok: false, error: 'JSON 格式无法解析' }; }
-  if (!raw || typeof raw !== 'object') return { ok: false, error: '文件不是 pond.json 对象' };
+  try { raw = JSON.parse(text); } catch { return { ok: false, error: COPY.koi.album.import.badJson }; }
+  if (!raw || typeof raw !== 'object') return { ok: false, error: COPY.koi.album.import.notPond };
   const fish = Array.isArray(raw.fish) ? raw.fish : raw.garden?.fish;
   if (Array.isArray(fish) && fish.some((f: any) => !f || typeof f.name !== 'string')) {
-    return { ok: false, error: '鱼记录缺少名字' };
+    return { ok: false, error: COPY.koi.album.import.noName };
   }
   const pond = normalizePond(raw);
-  recordFirst(pond, 'import', '从 pond.json 回来');
+  recordFirst(pond, 'import');
   savePond(pond);
   return { ok: true, pond };
 }

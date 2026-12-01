@@ -23,7 +23,7 @@ import {
   type Stage,
 } from '../stage/index';
 import { createAmbience, type Ambience } from './audio';
-import { COPY } from './copy.mjs';
+import { COPY, UI } from './copy.mjs';
 
 /** 站点配置（生成期写死进 HTML）。 */
 export interface SiteConfig {
@@ -85,8 +85,8 @@ export interface SiteHandle {
   tap(nx?: number, ny?: number): void;
   /** 模态开关（Esc 菜单） */
   setModal(open: boolean): void;
-  /** 每帧回调：时间来自 `stage.frame`（站内不许自持时钟） */
-  onFrame(fn: (t: number, dt: number) => void): void;
+  /** 每帧回调：时间来自 `stage.frame`（站内不许自持时钟）。返回注销函数。 */
+  onFrame(fn: (t: number, dt: number) => void): () => void;
   /** 释放舞台与环境声（测试/热重载用） */
   dispose(): void;
 }
@@ -163,7 +163,7 @@ export function boot(parts: readonly PartV2[], config: SiteConfig): SiteHandle |
     const message = error instanceof Error ? error.message : String(error);
     if (errBox) {
       errBox.hidden = false;
-      errBox.textContent = `启动失败：${message}`;
+      errBox.textContent = `${UI.bootError}${message}`;
     }
     if (document.body) document.body.dataset.state = 'failed';
     dbg.textContent = `state failed · ${message}`;
@@ -522,8 +522,12 @@ export function boot(parts: readonly PartV2[], config: SiteConfig): SiteHandle |
     },
     tap,
     setModal,
-    onFrame(fn: (t: number, dt: number) => void): void {
+    onFrame(fn: (t: number, dt: number) => void): () => void {
       frameHooks.push(fn);
+      return () => {
+        const at = frameHooks.indexOf(fn);
+        if (at >= 0) frameHooks.splice(at, 1);
+      };
     },
     dispose(): void {
       ambience?.dispose();

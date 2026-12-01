@@ -244,8 +244,11 @@ function detectCapabilities(): Set<string> {
     }).document;
     if (doc && typeof doc.createElement === 'function') {
       const probe = doc.createElement('canvas');
-      const gl2 = probe.getContext('webgl2');
+      const gl2 = probe.getContext('webgl2') as { getExtension?(id: string): { loseContext?(): void } | null } | null;
       if (gl2) caps.add('webgl2');
+      // 探针只用一次：拿完能力就把这个上下文交还（否则每个页面都多占一个 WebGL2 上下文，
+      // /koi 的「整场只有一个上下文」门会把它数进去）。
+      try { gl2?.getExtension?.('WEBGL_lose_context')?.loseContext?.(); } catch { /* release is best effort */ }
     }
     const gpu = (globalThis as unknown as { navigator?: { gpu?: unknown } }).navigator?.gpu;
     if (gpu) caps.add('webgpu');

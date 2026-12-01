@@ -164,8 +164,12 @@ export const LEGACY_PARTS: Readonly<Record<string, readonly LegacyPartRef[]>> = 
  *     （「无许可证声明，已签字豁免，仅用于个人展示站，不得再分发」，§14.1-A-2 要求逐件写明），
  *     外加 `room-at-dawn` / `rain-webgpu` 的 `missing[]` 按门 1 的 import 反查补齐
  *     （原声明 complete/少列依赖，被 import 反查抓出，REUSE-3 不许假装完整）。
+ *   - koi 对齐（surface.js 字节）：8626a5bf…
+ *     实质：**`koi/surface.js` 的 `bytes` 由 18566 改为磁盘实测 19318**
+ *     （上游归档后 `surface.js` 补了 `dispose()` 20 行，manifest 未同步；GWT-3 逐字节对账抓出）。
+ *     快照经 `ref('zz85-koi', 'koi')` 内联 koi 的 provenance，故随之变化；深度、origin、ported 均未动。
  */
-export const LEGACY_PARTS_HASH = '364687ecbabbf8984b4f24eb7046c1984dc0e28175a33a26d8e1a0653184dd3e';
+export const LEGACY_PARTS_HASH = '8626a5bf9645d2f0ac12aa9ae3015bed0fb90723e9a6c0c3b532b1cea748b0f0';
 
 /**
  * 按站点 id 取零件引用列表（未登记返回 undefined）。

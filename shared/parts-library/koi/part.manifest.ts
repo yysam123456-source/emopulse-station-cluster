@@ -26,7 +26,7 @@ const manifest = {
       { path: 'koi/ink.js', bytes: 10762, completeness: 'complete' },
       { path: 'koi/paint.js', bytes: 6508, completeness: 'complete' },
       { path: 'koi/glsl.js', bytes: 7911, completeness: 'complete' },
-      { path: 'koi/surface.js', bytes: 18566, completeness: 'complete' },
+      { path: 'koi/surface.js', bytes: 19318, completeness: 'complete' },
       { path: 'koi/smoke.js', bytes: 8617, completeness: 'complete' },
       { path: 'koi/audio.js', bytes: 15975, completeness: 'complete' },
       { path: 'koi/cdp.js', bytes: 3288, completeness: 'complete' },

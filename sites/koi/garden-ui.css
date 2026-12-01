@@ -2,10 +2,9 @@
    All imagery is runtime-injected (data URLs), so the built markup stays free of
    external references and the single-file contract keeps working. */
 
-#garden{position:fixed;inset:0;width:100%;height:100%;display:none;touch-action:none;background:#0b1211;z-index:1}
-body[data-room=garden] #stage,body[data-room=garden] #gl{display:none}
-body[data-room=garden] #garden{display:block}
-body[data-room=garden] #h1,body[data-room=garden] #lead,body[data-room=garden] #keep,body[data-room=garden] #paper-season,body[data-room=garden] #paper-name{display:none}
+/* The Garden has no canvas of its own: the koi-pond part's host draws the MoYu pond onto #gl with the part's
+   WebGL2 context and the stage composites #gl into #stage, so both rooms stay on the same two canvases. */
+body[data-room=garden] #h1,body[data-room=garden] #lead,body[data-room=garden] #keep,body[data-room=garden] #paper-season,body[data-room=garden] #paper-name,body[data-room=garden] #draw-fish{display:none}
 body[data-room=paper] #garden-shell{display:none}
 
 #room-switch{position:fixed;left:50%;top:2.1vh;transform:translateX(-50%);z-index:9;display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(10,14,15,.58);border:1px solid rgba(231,239,228,.22);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 10px 30px rgba(0,0,0,.22)}
@@ -139,6 +138,14 @@ body[data-koi-style=real] #paper-season{background:rgba(8,12,14,.45)}
 body[data-room=garden] #paper-season{display:none}
 @media (max-width:600px){#paper-season{display:none!important}}
 
+/* Paper: the draw-a-koi entry (sits under the season swatches on desktop, above the keep button on phones). */
+#draw-fish{position:fixed;z-index:4;left:5vw;top:calc(12vh + 126px);display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:.55em 1.1em .55em .9em;border-radius:999px;background:rgba(250,247,235,.82);border:1px solid rgba(55,73,64,.2);box-shadow:0 6px 18px rgba(20,30,24,.16);color:#2f4036;font:600 11px/1 ui-monospace,Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);pointer-events:auto}
+#draw-fish svg{width:18px;height:18px;fill:none;stroke:#5d6f60;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+#draw-fish:hover{background:rgba(255,252,242,.96)}
+#draw-fish:focus-visible{outline:2px solid #2c3d35;outline-offset:2px}
+#draw-fish.pulse{animation:draw-entry-pulse 2.5s ease-out 1}
+@keyframes draw-entry-pulse{0%{box-shadow:0 0 0 0 rgba(188,80,54,.55)}70%{box-shadow:0 0 0 14px rgba(188,80,54,0)}100%{box-shadow:0 6px 18px rgba(20,30,24,.16)}}
+
 #paper-snow{position:fixed;inset:0;z-index:3;pointer-events:none;overflow:hidden;display:none}
 body[data-paper-weather=snow] #paper-snow{display:block}
 body[data-room=garden] #paper-snow{display:none}
@@ -164,6 +171,7 @@ body[data-room=garden] #paper-snow{display:none}
   #cast-card .fish-stage,#name-dialog .fish-stage,#paint-dialog .fish-stage{height:150px}
   #room-switch{top:1.6vh}
   #room-switch button{padding:.5em .9em;font-size:10px}
+  #draw-fish{left:50%;top:auto;bottom:calc(8vh + 50px);transform:translateX(-50%)}
 }
 @media (prefers-reduced-motion:reduce){
   #paper-snow i{animation-duration:22s}

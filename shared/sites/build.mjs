@@ -25,7 +25,7 @@ export const DIST_DIR = path.join(REPO_ROOT, 'dist');
 
 /** /koi 的单 HTML 房间 DOM 与样式；图片全部由脚本注入，标记里不出现 src/href。 */
 const KOI_EXTRA = readFileSync(path.join(REPO_ROOT, 'sites', 'koi', 'garden-ui.html'), 'utf8');
-const KOI_CSS = readFileSync(path.join(REPO_ROOT, 'sites', 'koi', 'garden-ui.css'), 'utf8');
+const KOI_CSS = readFileSync(path.join(REPO_ROOT, 'sites', 'koi', 'garden-ui.css'), 'utf8') + '\n' + readFileSync(path.join(REPO_ROOT, 'sites', 'koi', 'draw-ui.css'), 'utf8');
 
 /**
  * 四个站。

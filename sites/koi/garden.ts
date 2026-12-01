@@ -1,16 +1,30 @@
-// Garden room: the MoYu pond adapted to the same single HTML as Paper.
+// Garden room: the MoYu pond drawn as the `host` form of the koi-pond part (docs/KOI-ADJUST-SYSTEM-DESIGN.md 2.1).
 //
-// The vendored modules are IIFEs that publish `window.PondCore/Art/GL/Scene/Audio`.
-// We deliberately do not ship MoYu's `app.js`: it owns `#world`, panels and a
-// 100 KB DOM UI. Garden keeps the simulation, sprite painter, WebGL2 water and
-// seasonal scene, and builds a much smaller room UI on top.
+// What changed from the standalone Garden:
+//   · one WebGL2 context: the renderer is created with `env.gl` (the part's three context); this file never calls
+//     getContext, never sizes the canvas, never loses the context;
+//   · one clock: `render(t, dt, frame)` is the only heartbeat (no requestAnimationFrame, no performance.now for
+//     timing); the simulation, One Cast and every throttle accumulate `dt`;
+//   · one pond: `pond.season` is shared with Paper; the weather word is shared through the part's `weather:` cue;
+//   · one wording source: every visible string is `COPY.koi.*` (static gate: tests/koi-copy.mjs, runtime gate:
+//     tests/koi-runtime-copy.mjs). The vendored modules still carry Chinese names (core.js createFish, scene.js
+//     moonPhase, PALETTES[].name); none of them reach the DOM.
+//
+// The vendored modules are IIFEs that publish `window.PondCore/Art/GL/Scene/Audio`; MoYu's app.js is not shipped.
 import '../../shared/parts-library/moyu/core.js';
 import '../../shared/parts-library/moyu/art.js';
 import '../../shared/parts-library/moyu/gl.js';
 import '../../shared/parts-library/moyu/scene.js';
 import '../../shared/parts-library/moyu/audio.js';
 
-import { exportPondFile, importPondText, recordFirst, savePond, type GardenFishSave, type PondSave, type Season } from './pond-save';
+import { COPY, fmt } from '../../shared/sites/copy.mjs';
+import type { Lod } from '../../shared/stage/contract';
+import type { KoiHost, KoiHostEnv } from '../../shared/parts/koi-pond/index';
+import {
+  exportPondFile, importPondText, recordFirst, savePond,
+  type GardenFishSave, type GardenWeather, type PondSave, type Season,
+} from './pond-save';
+import { FISH, artHash, rasterize } from './ink-fish';
 
 declare const __KOI_ASSETS__: {
   readonly web: Record<Season, string>;
@@ -19,8 +33,8 @@ declare const __KOI_ASSETS__: {
   readonly audio: Record<string, string>;
 };
 
-type GardenWeather = 'sunny' | 'cloudy' | 'rain' | 'snow';
 type CastState = 'idle' | 'cast' | 'wait' | 'bite' | 'reel' | 'caught';
+type WeatherWord = 'dry' | 'drizzle' | 'rain' | 'snow' | 'sunny' | 'cloudy';
 
 const P: any = (globalThis as any).PondCore;
 const ART: any = (globalThis as any).PondArt;
@@ -28,48 +42,50 @@ const GL: any = (globalThis as any).PondGL;
 const SCENE: any = (globalThis as any).PondScene;
 const AUDIO: any = (globalThis as any).PondAudio;
 
-const SEASON_LABEL: Record<Season, string> = {
-  spring: '春 · 新叶',
-  summer: '夏 · 荷风',
-  autumn: '秋 · 红叶',
-  winter: '冬 · 素池',
-};
-const WEATHER_LABEL: Record<GardenWeather, string> = {
-  sunny: '晴',
-  cloudy: '多云',
-  rain: '雨',
-  snow: '雪',
-};
-const TEMPER_LABEL: Record<string, string> = {
-  greedy: '贪',
-  timid: '怯',
-  loner: '独',
-  tame: '亲',
-};
-const TEMPER_NOTE: Record<string, string> = {
-  greedy: '总第一个冲到食',
-  timid: '一点动静就躲开',
-  loner: '喜欢自己待着',
-  tame: '爱凑在鱼群里',
-};
-const PALETTE_NAMES = ['红白', '大正三色', '黄金', '白写', '丹顶', '墨鲤', '纯红'];
-const FIRST_LABEL: Record<string, string> = {
-  visit: '第一次推门',
-  firstCast: '第一次抛竿',
-  firstKeep: '第一次留下一条鱼',
-  firstRelease: '第一次放生',
-  firstNight: '第一次月下观鱼',
-  firstSnow: '第一次看雪落进池塘',
-  firstPaint: '第一次给鱼手绘',
-  firstImport: '第一次导入 pond.json',
-  firstLantern: '第一次放河灯',
-  spring: '春 · 新叶',
-  summer: '夏 · 荷风',
-  autumn: '秋 · 红叶',
-  winter: '冬 · 素池',
-  migrated: '从 MoYu 的旧池塘搬来',
-  import: '从 pond.json 回来',
-};
+const SEASONS: readonly Season[] = ['spring', 'summer', 'autumn', 'winter'];
+const GARDEN_WEATHER: readonly GardenWeather[] = ['sunny', 'cloudy', 'rain', 'snow'];
+const MOON_KEYS = ['new', 'waxingCrescent', 'firstQuarter', 'waxingGibbous', 'full', 'waningGibbous', 'lastQuarter', 'waningCrescent'] as const;
+const FISH_NAMES: readonly string[] = Object.values(COPY.koi.terms.fishNames);
+const POND_CAP = 60;
+const HOLD_TO_CAST = 0.35;
+const CAST_FLIGHT = 0.68;
+const BITE_MIN = 3.2;
+const BITE_SPREAD = 5;
+const REEL_RATE = 0.45;
+
+function gardenWeatherOf(word: string): GardenWeather {
+  if ((GARDEN_WEATHER as readonly string[]).includes(word)) return word as GardenWeather;
+  return word === 'dry' ? 'sunny' : word === 'drizzle' ? 'rain' : 'sunny';
+}
+
+function seasonOf(value: unknown, fallback: Season): Season {
+  return typeof value === 'string' && (SEASONS as readonly string[]).includes(value) ? value as Season : fallback;
+}
+
+function paletteLabel(f: any): string {
+  const kind = P.PALETTES?.[f?.palette]?.kind as string | undefined;
+  return (kind && (COPY.koi.terms.palette as Record<string, string>)[kind]) || COPY.koi.terms.palette.koi;
+}
+
+function temperLabel(f: any): string {
+  return (COPY.koi.garden.temper as Record<string, string>)[String(f?.temper)] || COPY.koi.garden.temper.easy;
+}
+
+function moonLabel(): string {
+  const moon = SCENE.moonPhase(new Date());
+  const key = MOON_KEYS[Math.round(moon.age / 29.530588853 * 8) % 8];
+  return (COPY.koi.terms.moon as Record<string, string>)[key] || COPY.koi.terms.moon.full;
+}
+
+function fmtDate(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return iso;
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function randomName(): string {
+  return FISH_NAMES[Math.floor(Math.random() * FISH_NAMES.length)] || COPY.koi.terms.fishNameDefault;
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const n = document.createElement(tag);
@@ -109,18 +125,54 @@ function button(label: string, iconName?: string, cls = 'g-pill'): HTMLButtonEle
   return b;
 }
 
-function fmtDate(raw: string | undefined): string {
-  if (!raw) return '';
-  const [iso, note] = raw.split('|');
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return note || raw;
-  return `${d.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })} · ${note || ''}`;
+function openDialog(dialog: HTMLDialogElement): void {
+  if (typeof dialog.showModal === 'function') {
+    try { if (!dialog.open) dialog.showModal(); return; } catch { /* CEF sometimes refuses */ }
+  }
+  dialog.setAttribute('open', '');
 }
 
-/** The pond room. One renderer at a time; Paper is stopped by `attach.ts` when this runs. */
-export class Garden {
-  readonly canvas: HTMLCanvasElement;
+/** What the site layer provides: cues for the part and a say in shared state. */
+export interface GardenHooks {
+  cue(verb: string): void;
+  /** The host changed the shared season / weather; the site writes body.dataset and the pond. */
+  seasonChanged(season: Season): void;
+  weatherChanged(word: GardenWeather): void;
+  /** The pond could not start; the site goes back to Paper. */
+  failed(message: string): void;
+}
+
+interface Cast {
+  state: CastState;
+  rod: { x: number; y: number };
+  target: { x: number; y: number };
+  bob: { x: number; y: number };
+  t: number;
+  waitT: number;
+  biteAt: number;
+  progress: number;
+  dropT: number;
+  fish: any | null;
+}
+
+/** Per-spine relighting for a drawn koi: body half-width / strip half-height, i.e. ribbons over BODY.half. */
+function drawnLight(f: any): any {
+  const widths = new Float32Array(FISH.segments + 1);
+  const ribbon: number[] = Array.isArray(f.art?.ribbon) && f.art.ribbon.length ? f.art.ribbon : [];
+  for (let i = 0; i <= FISH.segments; i += 1) {
+    const v = ribbon[Math.min(ribbon.length - 1, i)];
+    widths[i] = ribbon.length && Number.isFinite(v) ? Math.min(1, Math.max(0, v / FISH.half)) : 0;
+  }
+  return { seed: f.seed, palette: f.palette, widths, metal: 0, gloss: 0.2 };
+}
+
+/**
+ * The pond room as a koi-pond host. One instance per page; built on the first `room:garden`, kept when going back to Paper.
+ */
+export class GardenHost implements KoiHost {
   readonly pond: PondSave;
+  private readonly env: KoiHostEnv;
+  private readonly hooks: GardenHooks;
   private readonly assets = __KOI_ASSETS__;
   private readonly root: HTMLElement;
   private readonly panel: HTMLElement;
@@ -142,28 +194,36 @@ export class Garden {
   private spriteCache = new Map<string, HTMLCanvasElement>();
   private backgroundCache = new Map<Season, Promise<{ image: HTMLImageElement; mask: HTMLCanvasElement }>>();
   private currentSeason: Season | null = null;
-  private currentMask: HTMLCanvasElement | null = null;
   private settings: any;
-  private active = false;
+  private lod: Lod = 'high';
+  private w = 1;
+  private h = 1;
+  private dpr = 1;
   private ready = false;
+  private initStarted = false;
   private disposed = false;
-  private raf = 0;
+  private active = true;
+  private frameIndex = 0;
   private time = 0;
-  private lastPaint = 0;
-  private lastFrame = 0;
-  private lastNames = 0;
-  private lastSave = 0;
+  private namesT = 0;
+  private saveT = 0;
   private toastTimer = 0;
   private panelMode = '';
-  private cast: any = null;
+  private cast: Cast | null = null;
   private caught: any = null;
-  private marksTarget: any = null;
-  private marksCallback: ((marks: any[]) => void) | null = null;
+  private press: { x: number; y: number; t: number } | null = null;
+  private pointerDown = false;
+  private hudHold = false;
+  private pulse = 0;
+  private pendingDown: { x: number; y: number } | null = null;
+  private labels: HTMLElement | null = null;
+  private readonly cleanups: Array<() => void> = [];
 
-  constructor(canvas: HTMLCanvasElement, root: HTMLElement, pond: PondSave) {
-    this.canvas = canvas;
-    this.root = root;
+  constructor(env: KoiHostEnv, pond: PondSave, hooks: GardenHooks) {
+    this.env = env;
     this.pond = pond;
+    this.hooks = hooks;
+    this.root = document.getElementById('garden-shell') as HTMLElement;
     this.panel = document.getElementById('garden-panel') as HTMLElement;
     this.panelBody = document.getElementById('garden-panel-body') as HTMLElement;
     this.panelTitle = document.getElementById('garden-panel-title') as HTMLElement;
@@ -176,18 +236,148 @@ export class Garden {
     this.castBobber = document.getElementById('cast-bobber') as unknown as SVGGElement;
     this.settings = this.settingsFromPond();
     this.buildStaticUi();
-    this.canvas.addEventListener('pointerdown', (event) => {
-      if (!this.active || !this.ready) return;
-      if ((event.target as HTMLElement)?.closest?.('#garden-dock,#garden-panel,#cast-hud,button')) return;
-      this.feedAt(event.clientX, event.clientY);
-    });
+    this.setCastState('idle');
+    void this.init();
   }
+
+  get isDisposed(): boolean {
+    return this.disposed;
+  }
+
+  get isReady(): boolean {
+    return this.ready;
+  }
+
+  // ── KoiHost ──────────────────────────────────────────────────────────────
+
+  render(t: number, dt: number, frame: any): void {
+    if (this.disposed || !this.active) return;
+    this.w = Math.max(1, this.w);
+    this.h = Math.max(1, this.h);
+    // Pointer edges come from the world frame: a press on the water starts a cast once it is held, a tap feeds.
+    const down = Boolean(frame?.pointer?.down);
+    const px = (frame?.pointer?.x ?? 0.5) * this.w;
+    const py = (frame?.pointer?.y ?? 0.5) * this.h;
+    if (down && !this.pointerDown) {
+      if (this.ready) this.onPress(px, py);
+      else this.pendingDown = { x: px, y: py };
+    } else if (!down && this.pointerDown && this.press) {
+      const p = this.press;
+      this.press = null;
+      if (this.ready && p.t < HOLD_TO_CAST) this.tapAt(p.x, p.y);
+    }
+    this.pointerDown = down;
+    if (!this.ready) return;
+    if (this.pendingDown && down) {
+      this.pendingDown = null;
+      this.onPress(px, py);
+    } else this.pendingDown = null;
+    if (this.pulse > 0) this.pulse = Math.max(0, this.pulse - dt);
+    const step = Math.min(0.05, Math.max(0, dt));
+    this.time += step;
+    this.sim.step(step, 1);
+    for (const e of this.sim.events) {
+      if (e.type === 'eat') {
+        this.scene.drop(e.x, e.y, 5 * this.scene.scale, 0.3);
+        this.audio?.gulp?.();
+      }
+    }
+    this.sim.events.length = 0;
+    if (this.press) {
+      this.press.t += step;
+      if (this.press.t >= HOLD_TO_CAST) {
+        this.press = null;
+        this.startCast();
+      }
+    }
+    this.updateCast(step, this.time);
+    this.scene.setLook(this.settings.weather, this.settings.night, step, this.settings, this.settings.night ? 1 : 0);
+    this.scene.update(step, this.settings);
+    if (this.lod === 'low' && (this.frameIndex & 1)) {
+      // Low LOD draws every other frame; the simulation and the cast still advance.
+      this.frameIndex += 1;
+      this.afterFrame(step, t);
+      return;
+    }
+    this.frameIndex += 1;
+    for (const f of this.sim.fish) if (f.art) f.light = drawnLight(f);
+    this.scene.draw(this.settings);
+    this.renderer.render(this.time, step, this.scene.look);
+    this.afterFrame(step, t);
+  }
+
+  private afterFrame(dt: number, _t: number): void {
+    this.namesT += dt;
+    if (this.settings.names && this.namesT > 0.42) {
+      this.namesT = 0;
+      this.drawNames();
+    }
+    this.saveT += dt;
+    if (this.saveT > 30) this.saveNow();
+  }
+
+  resize(w: number, h: number, dpr: number): void {
+    this.w = Math.max(1, w);
+    this.h = Math.max(1, h);
+    this.dpr = Math.max(1, dpr);
+    this.castLayer.setAttribute('viewBox', `0 0 ${this.w} ${this.h}`);
+    this.applySize();
+  }
+
+  setLod(lod: Lod): void {
+    if (lod === this.lod) return;
+    this.lod = lod;
+    this.applySize();
+  }
+
+  /** Read-only snapshot for the debug bar / tests. */
+  describe(): Record<string, unknown> {
+    return {
+      fish: this.sim?.fish.length ?? 0,
+      drawn: this.sim?.fish.filter((f: any) => f.art).length ?? 0,
+      cast: this.cast?.state ?? 'idle',
+      season: this.settings.season,
+      weather: this.settings.weather,
+      night: !!this.settings.night,
+      lod: this.lod,
+    };
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const fn of this.cleanups.splice(0)) {
+      try { fn(); } catch { /* already gone */ }
+    }
+    try { if (this.audio?.active) void this.audio.setActive(false); } catch { /* no audio */ }
+    this.labels?.remove();
+    // External context: moyu's dispose() only frees its own programs, textures and buffers.
+    try { this.renderer?.dispose?.(); } catch { /* context may already be gone */ }
+    this.renderer = null;
+  }
+
+  /** The site left or re-entered the Garden room: sound, labels and the cast follow the room. */
+  setRoomActive(active: boolean): void {
+    this.active = active;
+    if (!active) {
+      this.saveNow();
+      if (this.cast && this.cast.state !== 'caught') this.cancelCast(true);
+      this.press = null;
+      this.hudHold = false;
+      this.labels?.remove();
+      try { if (this.audio?.active) void this.audio.setActive(false); } catch { /* no audio */ }
+      return;
+    }
+    this.saveT = 0;
+    if (this.ready && this.settings.soundOn) void this.enableSound();
+  }
+
+  // ── Pond save <-> simulation ─────────────────────────────────────────────
 
   private settingsFromPond(): any {
     const g = this.pond.garden;
     return {
-      season: g.season,
-      weather: g.weather,
+      season: this.pond.season,
+      weather: gardenWeatherOf(g.weather),
       night: g.night,
       names: g.names,
       turtles: g.turtles,
@@ -211,174 +401,28 @@ export class Garden {
     };
   }
 
-  private buildStaticUi(): void {
-    const title = document.getElementById('garden-eyebrow') as HTMLElement;
-    title.textContent = 'MOYU · ONE POND';
-    (document.getElementById('garden-title') as HTMLElement).textContent = 'Garden';
-    (document.getElementById('garden-sub') as HTMLElement).textContent = '一池水，四时景，二十四尾锦鲤。没有倒计时，也没有失败。';
-
-    const close = document.getElementById('garden-panel-close') as HTMLButtonElement;
-    close.textContent = '×';
-    close.addEventListener('click', () => this.closePanel());
-
-    this.syncDock();
-    this.syncStatus();
-    this.buildCastHud();
-    this.setCastState('idle');
-    this.renderPanel();
-  }
-
-  private syncDock(): void {
-    this.dock.replaceChildren();
-    const defs: Array<[string, string, string, () => void]> = [
-      ['feed', 'feed', '投喂', () => this.feedAtCenter()],
-      ['cast', 'cast', '抛一竿', () => this.startCast()],
-      ['fish', 'fish', '我的鱼', () => this.openPanel('fish')],
-      ['album', 'album', 'Album', () => this.openPanel('album')],
-      ['season', 'season', '四季', () => this.openPanel('season')],
-      ['weather', 'weather', '天气', () => this.openPanel('weather')],
-      ['night', 'night', this.settings.night ? '月色' : '夜色', () => this.toggleNight()],
-      ['sound', this.settings.soundOn ? 'sound' : 'soundOff', this.settings.soundOn ? '声音' : '静音', () => this.toggleSound()],
-    ];
-    for (const [key, glyph, label, fn] of defs) {
-      const b = button(label, glyph);
-      b.dataset.action = key;
-      if (key === 'night') b.setAttribute('aria-pressed', String(this.settings.night));
-      if (key === 'sound') b.setAttribute('aria-pressed', String(this.settings.soundOn));
-      b.addEventListener('click', fn);
-      this.dock.appendChild(b);
-    }
-  }
-
-  private syncStatus(): void {
-    this.status.replaceChildren();
-    const line = (text: string) => {
-      const row = el('div');
-      row.appendChild(el('i', 'dot'));
-      const b = el('b', undefined, text);
-      row.appendChild(b);
-      return row;
-    };
-    const moon = SCENE.moonPhase(new Date());
-    const count = this.sim ? this.sim.fish.length : (this.pond.garden.fish.length || 24);
-    const season = this.settings.season as Season;
-    const weather = this.settings.weather as GardenWeather;
-    this.status.appendChild(line(`${SEASON_LABEL[season]} · ${WEATHER_LABEL[weather]} · ${this.settings.night ? '夜' : '昼'}`));
-    this.status.appendChild(line(`${count} 尾锦鲤 · ${moon.name}`));
-    const hint = el('div', undefined, this.settings.night ? '轻点月亮倒影，放一盏河灯' : '轻点水面，投下九粒鱼食');
-    this.status.appendChild(hint);
-  }
-
-  private buildCastHud(): void {
-    this.castHud.replaceChildren();
-    const txt = el('span', 'txt');
-    this.castHud.appendChild(txt);
-    const bar = el('span', 'bar');
-    const fill = el('i');
-    bar.appendChild(fill);
-    this.castHud.appendChild(bar);
-    const act = button('抛竿', undefined, '') as HTMLButtonElement;
-    act.id = 'cast-action';
-    this.castHud.appendChild(act);
-  }
-
-  private setCastState(state: CastState): void {
-    document.body.dataset.cast = state;
-    const txt = this.castHud.querySelector('.txt') as HTMLElement | null;
-    const bar = this.castHud.querySelector('.bar') as HTMLElement | null;
-    const fill = this.castHud.querySelector('.bar i') as HTMLElement | null;
-    const act = this.castHud.querySelector('#cast-action') as HTMLButtonElement | null;
-    if (!txt || !act || !bar || !fill) return;
-    this.castHud.style.display = state === 'idle' ? 'none' : 'flex';
-    bar.style.display = state === 'reel' ? 'block' : 'none';
-    act.disabled = false;
-    if (state === 'idle') {
-      txt.textContent = '';
-      act.textContent = '抛竿';
-      act.onclick = () => this.startCast();
-      return;
-    }
-    if (state === 'cast') {
-      txt.textContent = '竿梢一送，浮漂落向水面';
-      act.textContent = '等';
-      act.disabled = true;
-    } else if (state === 'wait') {
-      txt.textContent = '浮漂立住了。等一条鱼来，不必着急';
-      act.textContent = '收竿';
-      act.onclick = () => this.cancelCast();
-    } else if (state === 'bite') {
-      txt.textContent = '咬钩了。现在收线';
-      act.textContent = '收线';
-      act.onclick = () => this.reelOnce();
-    } else if (state === 'reel') {
-      txt.textContent = '别松手，再收两下';
-      act.textContent = '收线';
-      act.onclick = () => this.reelOnce();
-      fill.style.width = `${Math.round((this.cast?.progress || 0) * 100)}%`;
-    } else if (state === 'caught') {
-      txt.textContent = '它上来了';
-      act.textContent = '看看';
-      act.onclick = () => this.showCastCard();
-    }
-  }
-
-  /** Paper delegates its own name dialog to the same component. */
-  async promptName(initial: string, onSave: (name: string) => void): Promise<void> {
-    this.openNameDialog(initial, onSave);
-  }
-
-  async resume(): Promise<void> {
-    if (this.disposed) return;
-    this.active = true;
-    if (!this.ready) {
-      document.body.dataset.gardenLoading = 'on';
-      try { await this.init(); } catch (error) {
-        delete document.body.dataset.gardenLoading;
-        this.toast(`Garden 启动失败：${error instanceof MessageEvent ? '素材读取失败' : String(error)}`);
-        throw error;
-      }
-      delete document.body.dataset.gardenLoading;
-    }
-    this.ready = true;
-    if (recordFirst(this.pond, this.settings.season, `第一次看见${SEASON_LABEL[this.settings.season as Season]}`)) this.saveNow();
-    this.audio?.configure(this.settings);
-    if (this.settings.soundOn) {
-      void Promise.resolve(this.audio?.setActive(true)).then((active) => {
-        if (!active) {
-          this.settings.soundOn = false;
-          this.pond.garden.sound = false;
-          this.saveNow();
-          this.syncDock();
-        }
-      }).catch(() => {
-        this.settings.soundOn = false;
-        this.pond.garden.sound = false;
-        this.saveNow();
-        this.syncDock();
-      });
-    }
-    this.resize();
-    this.lastPaint = 0;
-    this.loop(performance.now());
-  }
-
-  pause(): void {
-    this.active = false;
-    if (this.raf) cancelAnimationFrame(this.raf);
-    this.raf = 0;
-    if (this.audio?.active) void this.audio.setActive(false);
-    this.saveNow();
-  }
-
-  dispose(): void {
-    this.disposed = true;
-    this.pause();
-    try { this.renderer?.dispose?.(); } catch { /* context may already be gone */ }
-    this.renderer = null;
-  }
-
   private async init(): Promise<void> {
-    if (this.ready) return;
+    if (this.initStarted || this.disposed) return;
+    this.initStarted = true;
+    document.body.dataset.gardenLoading = 'on';
+    try {
+      await this.initPond();
+      this.ready = true;
+      delete document.body.dataset.gardenLoading;
+      this.syncStatus();
+      this.applySize();
+      if (this.settings.soundOn) void this.enableSound();
+    } catch (error) {
+      delete document.body.dataset.gardenLoading;
+      const reason = error instanceof MessageEvent ? COPY.koi.garden.error.assets : String(error instanceof Error ? error.message : error);
+      document.body.dataset.gardenError = reason;
+      console.warn('[garden] boot failed', error instanceof Error ? error.stack : error);
+      this.toast(fmt('garden.toast.bootFailed', { error: reason }));
+      this.hooks.failed(reason);
+    }
+  }
+
+  private async initPond(): Promise<void> {
     (globalThis as any).POND_LOTUS_IMAGE = this.assets.sprites.lotus;
     (globalThis as any).POND_DRIFT_IMAGE = this.assets.sprites.flora;
     (globalThis as any).POND_DRIFTERS = this.assets.sprites.floraJson;
@@ -387,49 +431,35 @@ export class Garden {
       leaves: this.assets.audio.leaves,
       bird: this.assets.audio.bird,
     };
-
     this.sprites = ART.miscSprites(false);
     const lotus = await this.loadImage(this.assets.sprites.lotus).catch(() => null);
     if (lotus) Object.assign(this.sprites, ART.originalLotusSprites(lotus));
     const flora = await this.loadImage(this.assets.sprites.flora).catch(() => null);
     if (flora) Object.assign(this.sprites, ART.driftingSprites(flora, this.assets.sprites.floraJson));
 
-    const fish = this.fishFromPond();
-    this.sim = new P.PondSimulation(fish, Math.max(1, this.canvas.clientWidth || innerWidth), Math.max(1, this.canvas.clientHeight || innerHeight), Math.random);
-    const { image, mask } = await this.ensureBackground(this.settings.season);
-    this.renderer = GL.createRenderer(this.canvas, image, this.sprites, () => {
-      this.toast('水面上下文丢失，正在回到 2D 兜底');
-    }, mask, { width: P.POND_MAP.width, height: P.POND_MAP.height }, false);
-    if (!this.renderer) throw new Error('当前浏览器无法绘制池塘');
+    const season = seasonOf(this.settings.season, 'spring');
+    this.sim = new P.PondSimulation(this.fishFromPond(), Math.max(1, this.w || innerWidth), Math.max(1, this.h || innerHeight), Math.random);
+    const { image, mask } = await this.ensureBackground(season);
+    // External context: no getContext, no canvas sizing, no loseContext, no 2D fallback.
+    this.renderer = GL.createRenderer(this.env.canvas, image, this.sprites, null, mask, { width: P.POND_MAP.width, height: P.POND_MAP.height }, false, { gl: this.env.gl });
+    if (!this.renderer || this.renderer.kind !== 'webgl2') throw new Error(COPY.koi.garden.error.unsupported);
     this.scene = new SCENE.PondScene(this.renderer, this.sim, Math.random);
-    this.scene.setSeason(this.settings.season);
-    this.currentSeason = this.settings.season;
-    this.currentMask = mask;
-    this.resize();
+    this.scene.setSeason(season);
+    this.currentSeason = season;
     if (this.settings.night) this.scene.setNightWindow?.(Date.now() - 1, Date.now() + 1);
     else this.scene.setNightWindow?.(null, null);
+    // Size first: the renderer's imageToScreen is 1×1 until resize(), and layout() places every plant through it.
+    if (this.w <= 1 && this.h <= 1) {
+      this.w = Math.max(1, this.env.canvas.clientWidth || innerWidth);
+      this.h = Math.max(1, this.env.canvas.clientHeight || innerHeight);
+    }
+    this.applySize();
     this.scene.update(0, this.settings);
     this.scene.setLook(this.settings.weather, this.settings.night, undefined, this.settings, this.settings.night ? 1 : 0);
     for (let i = 0; i < 18; i += 1) this.sim.step(1 / 30, 1);
-    this.scene.layout(this.width, this.height);
     this.uploadSprites();
     this.audio = new AUDIO.PondAudio();
     this.audio.configure(this.settings);
-    this.ready = true;
-    this.syncStatus();
-  }
-
-  private fishFromPond(): any[] {
-    const saved = this.pond.garden.fish;
-    if (Array.isArray(saved) && saved.length) {
-      const sanitized = P.sanitizeSave({ fish: saved, settings: {}, daily: {} });
-      if (sanitized?.fish?.length) return sanitized.fish;
-    }
-    return Array.from({ length: 24 }, (_, i) => {
-      const f = P.createFish(i, P.randomSeed(i * 7 + 3));
-      f.id = `koi-${i + 1}`;
-      return f;
-    });
   }
 
   private loadImage(src: string): Promise<HTMLImageElement> {
@@ -458,79 +488,111 @@ export class Garden {
     return job;
   }
 
-  private get width(): number { return Math.max(1, this.canvas.clientWidth || this.canvas.width || innerWidth); }
-  private get height(): number { return Math.max(1, this.canvas.clientHeight || this.canvas.height || innerHeight); }
+  /** Saved fish -> simulation fish. sanitizeSave keeps what the simulation knows; v2 fields ride along in `saved`. */
+  private toSimFish(raw: GardenFishSave): any | null {
+    const one = P.sanitizeSave({ fish: [raw], settings: {}, daily: {} });
+    if (!one?.fish?.length) return null;
+    const f = one.fish[0];
+    if (typeof raw.id === 'string' && raw.id) f.id = raw.id.slice(0, 80);
+    if (raw.art) {
+      f.art = raw.art;
+      f.name = raw.name.trim() ? raw.name.trim().slice(0, 12) : COPY.koi.terms.fishNameUnnamed;
+      f.size = f.baseSize = Math.min(1, Math.max(0.6, Number(f.size) || 0.9));
+    } else if (!raw.name.trim()) {
+      f.name = COPY.koi.terms.fishNameUnnamed;
+    }
+    f.saved = raw;
+    f.album = false;
+    f.spriteReady = false;
+    return f;
+  }
 
-  resize(): void {
+  private fishFromPond(): any[] {
+    const saved = (this.pond.garden.fish || []).filter((f) => !f.album);
+    const out: any[] = [];
+    for (const raw of saved) {
+      const f = this.toSimFish(raw);
+      if (f) out.push(f);
+    }
+    // The 24 native koi are seeded when the save carries none of its own. A save that only holds a koi
+    // someone drew must NOT replace them: the first drawn fish arrives before the pond ever saved, so
+    // "out.length > 0" alone would leave a one-fish pond.
+    if (out.some((f) => !f.art)) return out;
+    const seeded = Array.from({ length: 24 }, (_, i) => {
+      const f = P.createFish(i, P.randomSeed(i * 7 + 3));
+      f.id = `koi-${i + 1}`;
+      f.name = FISH_NAMES[i % FISH_NAMES.length] || COPY.koi.terms.fishNameDefault;
+      f.spriteReady = false;
+      return f;
+    });
+    return [...seeded, ...out];
+  }
+
+  private writeFish(): GardenFishSave[] {
+    return this.sim.fish.map((f: any) => {
+      const saved = (f.saved && typeof f.saved === 'object' ? f.saved : {}) as GardenFishSave;
+      const out: GardenFishSave = {
+        ...saved,
+        id: f.id,
+        name: String(f.name || COPY.koi.terms.fishNameUnnamed).slice(0, 12),
+        palette: f.palette,
+        temper: f.temper,
+        size: f.size,
+        baseSize: f.baseSize,
+        born: f.born,
+        lastMeal: f.lastMeal,
+        friend: f.friend,
+        seed: f.seed,
+        eaten: f.eaten,
+        marks: Array.isArray(f.marks) ? f.marks.slice(0, 400) : [],
+        album: false,
+      };
+      if (f.art) out.art = f.art;
+      else delete out.art;
+      if (saved.generation === undefined) delete out.generation;
+      return out;
+    });
+  }
+
+  /** Fish that are back on their paper page stay in the save as `album: true`. */
+  private albumFish(): GardenFishSave[] {
+    return (this.pond.garden.fish || []).filter((f) => f.album);
+  }
+
+  saveNow(): void {
+    if (!this.sim) return;
+    this.saveT = 0;
+    this.pond.season = this.settings.season;
+    this.pond.garden.weather = this.settings.weather;
+    this.pond.garden.night = !!this.settings.night;
+    this.pond.garden.names = !!this.settings.names;
+    this.pond.garden.turtles = !!this.settings.turtles;
+    this.pond.garden.crabs = !!this.settings.crabs;
+    this.pond.garden.butterflies = !!this.settings.butterflies;
+    this.pond.garden.sound = !!this.settings.soundOn;
+    this.pond.garden.fish = [...this.writeFish(), ...this.albumFish()];
+    this.pond.album.drawings = this.albumFish().map((f) => String(f.id ?? '')).filter(Boolean);
+    savePond(this.pond);
+  }
+
+  // ── sizing / LOD ─────────────────────────────────────────────────────────
+
+  private applySize(): void {
     if (!this.renderer) return;
-    const w = this.width;
-    const h = this.height;
-    const dpr = Math.min(2, Math.max(1, devicePixelRatio || 1));
+    const w = this.w;
+    const h = this.h;
+    const low = this.lod === 'low';
     this.sim.width = w;
     this.sim.height = h;
     this.sim.scale = Math.max(0.62, Math.min(1.25, Math.min(w, h) / 720));
-    this.renderer.resize(w, h, dpr, 'high', 'auto');
-    if (this.scene) this.scene.layout(w, h);
-    this.castLayer.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    // LOD table (design 2.1): low = 0.75 render scale, eco quality (no caustic / shadow passes), half the
+    // frames. The default pond is 24 koi, under the 30-fish cap, so no fish is culled.
+    this.renderer.resize(w, h, low ? this.dpr * 0.75 : this.dpr, low ? 'eco' : 'high', 'auto');
+    this.scene?.layout(w, h);
     this.syncCastGeometry();
   }
 
-  private loop(now: number): void {
-    if (!this.active || this.disposed) return;
-    this.raf = requestAnimationFrame((t) => this.loop(t));
-    const interval = (innerWidth < 760 ? 1000 / 30 : 1000 / 60);
-    if (now - this.lastPaint < interval - 1) return;
-    this.lastPaint = now;
-    this.paint(now);
-  }
-
-  private paint(now: number): void {
-    if (!this.ready || !this.renderer || !this.scene || document.hidden) return;
-    const dt = this.lastFrame ? Math.min(0.05, (now - this.lastFrame) / 1000) : 0.016;
-    this.lastFrame = now;
-    this.time += dt;
-    const eaten = this.sim.totalEaten;
-    this.sim.step(dt, 1);
-    const events = this.sim.events;
-    for (const e of events) {
-      if (e.type === 'eat') {
-        this.scene.drop(e.x, e.y, 5 * this.scene.scale, 0.3);
-        if (this.audio?.active) this.audio.gulp();
-      }
-    }
-    events.length = 0;
-    this.scene.setLook(this.settings.weather, this.settings.night, dt, this.settings, this.settings.night ? 1 : 0);
-    this.scene.update(dt, this.settings);
-    this.scene.draw(this.settings);
-    this.renderer.render(this.time, dt, this.scene.look);
-    if (eaten !== this.sim.totalEaten) this.scheduleSave();
-    this.updateCast(now);
-    if (this.settings.names && now - this.lastNames > 420) {
-      this.lastNames = now;
-      this.drawNames();
-    }
-    if (now - this.lastSave > 30000) this.saveNow();
-  }
-
-  private drawNames(): void {
-    // Names are painted by CSS labels over the water, not into the GL texture.
-    // Remove stale labels is cheap; rebuild only when a koi moves enough to matter.
-    const old = document.getElementById('garden-labels');
-    if (!this.settings.names) { old?.remove(); return; }
-    let host = old as HTMLElement | null;
-    if (!host) {
-      host = el('div');
-      host.id = 'garden-labels';
-      host.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:3';
-      this.root.appendChild(host);
-    }
-    host.replaceChildren();
-    for (const f of this.sim.fish) {
-      const label = el('i', undefined, f.name);
-      label.style.cssText = `position:absolute;left:${f.x * 100}%;top:${f.y * 100}%;transform:translate(-50%,-140%);font:10px/1 ui-monospace,Menlo,"PingFang SC",monospace;color:#f8f4df;background:rgba(12,18,16,.58);border:1px solid rgba(245,240,220,.18);border-radius:999px;padding:3px 6px;white-space:nowrap;letter-spacing:.04em;text-shadow:0 1px 3px rgba(0,0,0,.4)`;
-      host.appendChild(label);
-    }
-  }
+  // ── sprites ──────────────────────────────────────────────────────────────
 
   private uploadSprites(): void {
     if (!this.renderer || !this.sim) return;
@@ -545,6 +607,7 @@ export class Garden {
   }
 
   private keyFor(f: any): string {
+    if (f.art) return `art:${artHash(f.art)}`;
     const marks = f.marks || [];
     let h = marks.length;
     for (const m of marks) h = (h * 31 + Math.round(m.x * 10) * 7 + Math.round(m.y * 10) * 13 + Math.round(m.r * 17) + parseInt(String(m.color).slice(1), 16)) | 0;
@@ -555,7 +618,8 @@ export class Garden {
     const key = this.keyFor(f);
     let c = this.spriteCache.get(key);
     if (!c) {
-      c = ART.fishSprite(f, GL.FISH_PPU || 3.5) as HTMLCanvasElement;
+      // v3 contract: the drawing is rasterized as drawn (paper -> spine shift only); geometry stays BODY.half.
+      c = (f.art ? rasterize(f.art, GL.FISH_PPU || 3.5) : ART.fishSprite(f, GL.FISH_PPU || 3.5)) as HTMLCanvasElement;
       this.spriteCache.set(key, c);
       if (this.spriteCache.size > 120) {
         const first = this.spriteCache.keys().next().value;
@@ -565,80 +629,170 @@ export class Garden {
     return c;
   }
 
-  private scheduleSave(): void {
-    if (this.lastSave && performance.now() - this.lastSave < 500) return;
-    window.setTimeout(() => this.saveNow(), 350);
+  /** A drawn koi enters the pond where the ink hit the water (design 2.3 / PRD FR-SWM-001). */
+  addDrawnFish(save: GardenFishSave, at?: { x: number; y: number }): boolean {
+    if (!this.sim) return false;
+    if (this.sim.fish.length >= POND_CAP) return false;
+    const f = this.toSimFish({ ...save, album: false });
+    if (!f) return false;
+    f.x = at ? Math.min(0.95, Math.max(0.05, at.x)) : 0.45 + Math.random() * 0.1;
+    f.y = at ? Math.min(0.95, Math.max(0.05, at.y)) : 0.42 + Math.random() * 0.1;
+    this.sim.fish.push(f);
+    this.uploadSprites();
+    this.scene?.drop(f.x * this.w, f.y * this.h, 14 * this.scene.scale, 0.9);
+    recordFirst(this.pond, 'drawnSwim');
+    this.saveNow();
+    this.syncStatus();
+    return true;
   }
 
-  private writeFish(): GardenFishSave[] {
-    return this.sim.fish.map((f: any) => ({
-      id: f.id,
-      name: String(f.name || '未名').slice(0, 12),
-      palette: f.palette,
-      temper: f.temper,
-      size: f.size,
-      baseSize: f.baseSize,
-      growthBase: f.growthBase,
-      born: f.born,
-      lastMeal: f.lastMeal,
-      friend: f.friend,
-      seed: f.seed,
-      eaten: f.eaten,
-      marks: Array.isArray(f.marks) ? f.marks.slice(0, 400) : [],
-    }));
+  /** The site has a drawing the simulation has not seen yet (drawn while Paper was showing). */
+  hasFish(id: string): boolean {
+    return !!this.sim && this.sim.fish.some((f: any) => f.id === id);
   }
 
-  saveNow(): void {
-    if (!this.sim) return;
-    this.lastSave = performance.now();
-    this.pond.garden.season = this.settings.season;
-    this.pond.garden.weather = this.settings.weather;
-    this.pond.garden.night = !!this.settings.night;
-    this.pond.garden.names = !!this.settings.names;
-    this.pond.garden.turtles = !!this.settings.turtles;
-    this.pond.garden.crabs = !!this.settings.crabs;
-    this.pond.garden.butterflies = !!this.settings.butterflies;
-    this.pond.garden.sound = !!this.settings.soundOn;
-    this.pond.garden.fish = this.writeFish();
-    savePond(this.pond);
+  // ── static UI ────────────────────────────────────────────────────────────
+
+  private buildStaticUi(): void {
+    const G = COPY.koi.garden;
+    (document.getElementById('garden-eyebrow') as HTMLElement).textContent = G.eyebrow;
+    (document.getElementById('garden-title') as HTMLElement).textContent = G.title;
+    (document.getElementById('garden-sub') as HTMLElement).textContent = G.sub;
+    (document.getElementById('garden-loading') as HTMLElement).textContent = G.loading;
+
+    const close = document.getElementById('garden-panel-close') as HTMLButtonElement;
+    close.textContent = '\u00d7';
+    close.setAttribute('aria-label', G.panel.closeAria);
+    close.addEventListener('click', () => this.closePanel());
+
+    this.syncDock();
+    this.syncStatus();
+    this.buildCastHud();
   }
 
-  // ── pond interactions ─────────────────────────────────────────────────────
-  private fishAt(x: number, y: number): any | null {
-    let best: any = null;
-    let bestD = Infinity;
-    for (const f of this.sim.fish) {
-      const d = Math.hypot(f.x * this.width - x, f.y * this.height - y);
-      const r = 40 * (f.size || 0.8) * this.sim.scale;
-      if (d < r && d < bestD) { bestD = d; best = f; }
+  private syncDock(): void {
+    this.dock.replaceChildren();
+    const D = COPY.koi.garden.dock;
+    const defs: Array<[string, string, string, () => void]> = [
+      ['feed', 'feed', D.feed, () => this.feedAtCenter()],
+      ['cast', 'cast', D.cast, () => this.startCast()],
+      ['fish', 'fish', D.fish, () => this.openPanel('fish')],
+      ['album', 'album', D.album, () => this.openPanel('album')],
+      ['season', 'season', D.season, () => this.openPanel('season')],
+      ['weather', 'weather', D.weather, () => this.openPanel('weather')],
+      ['night', 'night', this.settings.night ? D.nightOff : D.nightOn, () => this.toggleNight()],
+      ['sound', this.settings.soundOn ? 'sound' : 'soundOff', this.settings.soundOn ? D.soundOff : D.soundOn, () => { void this.toggleSound(); }],
+    ];
+    for (const [key, glyph, label, fn] of defs) {
+      const b = button(label, glyph);
+      b.dataset.action = key;
+      if (key === 'night') b.setAttribute('aria-pressed', String(this.settings.night));
+      if (key === 'sound') b.setAttribute('aria-pressed', String(this.settings.soundOn));
+      b.addEventListener('click', fn);
+      this.dock.appendChild(b);
     }
-    return best;
   }
 
-  private feedAtCenter(): void {
-    if (!this.sim) return;
-    const x = this.width * 0.52;
-    const y = this.height * 0.54;
-    this.feedAt(x, y);
+  private syncStatus(): void {
+    const S = COPY.koi.garden.status;
+    this.status.replaceChildren();
+    const line = (text: string) => {
+      const row = el('div');
+      row.appendChild(el('i', 'dot'));
+      row.appendChild(el('b', undefined, text));
+      return row;
+    };
+    const count = this.sim ? this.sim.fish.length : (this.pond.garden.fish.filter((f) => !f.album).length || 24);
+    const season = (COPY.koi.terms.season as Record<string, string>)[this.settings.season] || this.settings.season;
+    const weather = (COPY.koi.terms.weather as Record<string, string>)[this.settings.weather] || this.settings.weather;
+    const day = this.settings.night ? COPY.koi.terms.daylight.night : COPY.koi.terms.daylight.day;
+    this.status.appendChild(line(fmt('garden.status.scene', { season, weather, day })));
+    this.status.appendChild(line(fmt('garden.status.count', { count, moon: moonLabel() })));
+    this.status.appendChild(el('div', undefined, this.settings.night ? S.hintNight : S.hint));
   }
 
-  private feedAt(x: number, y: number): void {
-    if (!this.sim || !this.scene) return;
-    if (this.cast && this.cast.state !== 'idle' && this.cast.state !== 'caught') {
-      if (this.cast.state === 'bite') this.reelOnce();
+  private buildCastHud(): void {
+    this.castHud.replaceChildren();
+    this.castHud.appendChild(el('span', 'txt'));
+    const bar = el('span', 'bar');
+    bar.appendChild(el('i'));
+    this.castHud.appendChild(bar);
+    const act = el('button', undefined, COPY.koi.cast.button.idle) as HTMLButtonElement;
+    act.id = 'cast-action';
+    act.type = 'button';
+    act.addEventListener('pointerdown', (event) => {
+      // Hold on the button = hold on the water: the reel advances while the pointer is down.
+      if (this.cast && (this.cast.state === 'bite' || this.cast.state === 'reel')) {
+        event.preventDefault();
+        this.hudHold = true;
+      }
+    });
+    const release = () => { this.hudHold = false; };
+    act.addEventListener('pointerup', release);
+    act.addEventListener('pointercancel', release);
+    act.addEventListener('pointerleave', release);
+    act.addEventListener('click', (event) => {
+      // Keyboard activation (detail 0) has no hold: give the reel a short pulse instead.
+      if (event.detail === 0 && this.cast && (this.cast.state === 'bite' || this.cast.state === 'reel')) this.pulse = 0.6;
+      this.onCastButton();
+    });
+    this.castHud.appendChild(act);
+  }
+
+  private setCastState(state: CastState): void {
+    document.body.dataset.cast = state;
+    const txt = this.castHud.querySelector('.txt') as HTMLElement | null;
+    const bar = this.castHud.querySelector('.bar') as HTMLElement | null;
+    const fill = this.castHud.querySelector('.bar i') as HTMLElement | null;
+    const act = this.castHud.querySelector('#cast-action') as HTMLButtonElement | null;
+    if (!txt || !act || !bar || !fill) return;
+    const B = COPY.koi.cast.button;
+    const T = COPY.koi.cast.text;
+    bar.style.display = state === 'reel' ? 'block' : 'none';
+    act.disabled = false;
+    if (state === 'idle') { txt.textContent = ''; act.textContent = B.idle; }
+    else if (state === 'cast') { txt.textContent = T.cast; act.textContent = B.cast; act.disabled = true; }
+    else if (state === 'wait') { txt.textContent = T.wait; act.textContent = B.wait; }
+    else if (state === 'bite') { txt.textContent = T.bite; act.textContent = B.reel; }
+    else if (state === 'reel') { txt.textContent = T.reel; act.textContent = B.reel; fill.style.width = `${Math.round((this.cast?.progress || 0) * 100)}%`; }
+    else { txt.textContent = T.caught; act.textContent = B.caught; }
+  }
+
+  private onCastButton(): void {
+    if (!this.cast) { this.startCast(); return; }
+    if (this.cast.state === 'wait') this.cancelCast(false);
+    else if (this.cast.state === 'caught') this.showCastCard();
+  }
+
+  private toast(message: string): void {
+    gardenToast(message);
+  }
+
+  // ── pond interactions ────────────────────────────────────────────────────
+
+  private onPress(x: number, y: number): void {
+    if (!this.cast) {
+      this.press = { x, y, t: 0 };
       return;
     }
+    if (this.cast.state === 'bite') this.beginReel();
+  }
+
+  /** A short tap (released before the cast hold): food, a lantern, or a koi that startles. */
+  private tapAt(x: number, y: number): void {
+    if (!this.sim || !this.scene) return;
+    if (this.cast && this.cast.state !== 'caught') return;
     this.scene.glimmer?.(x, y, 1.1);
     if (this.scene.touchSeasons?.(x, y)) {
-      if (this.audio?.active) this.audio.tap();
+      this.audio?.tap?.();
       return;
     }
     if (this.settings.night && this.scene.moonLanternSpot?.(x, y)) {
       if (this.scene.releaseLantern?.(x, y)) {
-        recordFirst(this.pond, 'firstLantern', '第一次放河灯');
+        recordFirst(this.pond, 'firstLantern');
         this.saveNow();
-        if (this.audio?.active) this.audio.tap();
-        this.toast('河灯顺着月光漂出去了');
+        this.audio?.tap?.();
+        this.toast(COPY.koi.garden.toast.lantern);
       }
       return;
     }
@@ -647,23 +801,62 @@ export class Garden {
       this.scene.startle?.(x, y);
       this.sim.scare(x, y, 170 * this.scene.scale, 1);
       this.scene.drop(x, y, 9 * this.scene.scale, 0.9);
-      if (this.audio?.active) this.audio.tap();
-      this.toast(`${fish.name} 被吓了一跳，摆尾游开了`);
+      this.audio?.tap?.();
+      this.toast(fmt('garden.toast.scared', { name: fish.name }));
       return;
     }
+    this.feedAt(x, y, true);
+  }
+
+  private feedAtCenter(): void {
+    this.feedAt(this.w * 0.52, this.h * 0.54, false);
+  }
+
+  private feedAt(x: number, y: number, viaTap: boolean): void {
+    if (!this.sim || !this.scene) return;
+    if (this.cast && this.cast.state !== 'idle' && this.cast.state !== 'caught') return;
+    const T = COPY.koi.garden.toast;
     const p = this.sim.habitat?.project(x, y, 26 * this.scene.scale);
     if (!p || !this.sim.isWater(p[0], p[1], 4)) {
-      this.toast('那里是岸。把鱼食落在水里。');
+      if (viaTap) this.toast(T.shore);
       return;
     }
     if (this.sim.feed(p[0], p[1], 9)) {
       this.scene.drop(p[0], p[1], 7 * this.scene.scale, 0.5);
       for (const food of this.sim.food.slice(-9)) this.scene.drop(food.x, food.y, 3 * this.scene.scale, 0.22);
-      if (this.audio?.active) this.audio.plop();
-      this.toast('九粒鱼食落在水面，鱼儿慢慢围过来');
-      this.scheduleSave();
+      this.audio?.plop?.();
+      this.toast(T.fed);
+      this.saveT = 29.5;
     } else {
-      this.toast('鱼食还没吃完，让小鱼慢慢享用吧');
+      this.toast(T.foodLeft);
+    }
+  }
+
+  private fishAt(x: number, y: number): any | null {
+    let best: any = null;
+    let bestD = Infinity;
+    for (const f of this.sim.fish) {
+      const d = Math.hypot(f.x * this.w - x, f.y * this.h - y);
+      const r = 40 * (f.size || 0.8) * this.sim.scale;
+      if (d < r && d < bestD) { bestD = d; best = f; }
+    }
+    return best;
+  }
+
+  private async enableSound(): Promise<void> {
+    try {
+      const active = await Promise.resolve(this.audio?.setActive(true));
+      if (!active && this.settings.soundOn) {
+        this.settings.soundOn = false;
+        this.pond.garden.sound = false;
+        this.saveNow();
+        this.syncDock();
+      }
+    } catch {
+      this.settings.soundOn = false;
+      this.pond.garden.sound = false;
+      this.saveNow();
+      this.syncDock();
     }
   }
 
@@ -672,85 +865,132 @@ export class Garden {
     if (this.settings.night) this.scene?.setNightWindow?.(Date.now() - 1, Date.now() + 1);
     else this.scene?.setNightWindow?.(null, null);
     this.scene?.update(0, this.settings);
-    if (this.settings.night) recordFirst(this.pond, 'firstNight', '月色落进池塘');
+    if (this.settings.night) recordFirst(this.pond, 'firstNight');
     this.audio?.configure(this.settings);
     this.syncDock();
     this.syncStatus();
-    this.toast(this.settings.night ? '月色上来了。轻点月亮倒影，可以放一盏河灯' : '天光回来了');
+    this.toast(this.settings.night ? COPY.koi.garden.toast.nightOn : COPY.koi.garden.toast.nightOff);
     this.saveNow();
   }
 
   private async toggleSound(): Promise<void> {
+    const T = COPY.koi.garden.toast;
     const wanted = !this.settings.soundOn;
     this.settings.soundOn = wanted;
     this.pond.garden.sound = wanted;
     this.audio?.configure(this.settings);
     try {
-      await this.audio?.setActive(wanted);
+      const active = await this.audio?.setActive(wanted);
+      if (wanted && !active) throw new Error('blocked');
       this.syncDock();
       this.saveNow();
-      this.toast(wanted ? `水声、风声和鸟鸣已经打开` : '池塘安静下来了');
+      this.toast(wanted ? T.soundOn : T.soundOff);
     } catch {
-      this.settings.soundOn = !wanted;
-      this.pond.garden.sound = !wanted;
+      this.settings.soundOn = false;
+      this.pond.garden.sound = false;
       this.audio?.configure(this.settings);
-      this.toast('浏览器没有放行声音。点一下页面再试，或继续无声看水。');
+      this.syncDock();
+      this.saveNow();
+      this.toast(T.soundBlocked);
     }
   }
 
+  private toggleNames(): void {
+    this.settings.names = !this.settings.names;
+    if (!this.settings.names) this.labels?.remove();
+    this.saveNow();
+    this.renderPanel();
+  }
+
+  /** Season is shared with Paper: the host repaints, the site tells the part and writes the pond. */
   async setSeason(season: Season): Promise<void> {
-    if (!this.ready) { this.settings.season = season; this.pond.garden.season = season; return; }
+    if (!this.ready) { this.settings.season = season; return; }
     if (season === this.currentSeason) return;
-    const previous = this.currentSeason;
+    const previous = this.currentSeason ?? seasonOf(this.settings.season, 'spring');
     this.settings.season = season;
-    this.pond.garden.season = season;
     try {
       const { image, mask } = await this.ensureBackground(season);
       this.renderer?.setBackground(image, mask, true);
       this.currentSeason = season;
-      this.currentMask = mask;
       this.scene?.setSeason(season);
-      this.scene?.layout(this.width, this.height);
+      this.scene?.layout(this.w, this.h);
       this.scene?.update(0, this.settings);
       this.scene?.setLook(this.settings.weather, this.settings.night, undefined, this.settings, this.settings.night ? 1 : 0);
       this.sim.fish.forEach((f: any) => { f.spriteReady = false; });
       this.uploadSprites();
-      recordFirst(this.pond, season, `第一次看见${SEASON_LABEL[season]}`);
+      recordFirst(this.pond, season);
       this.audio?.configure(this.settings);
       this.syncStatus();
-      this.saveNow();
-      this.toast(`换上了${SEASON_LABEL[season]}`);
+      this.hooks.seasonChanged(season);
+      this.toast(fmt('garden.toast.season', { season: COPY.koi.terms.season[season] }));
     } catch {
-      this.settings.season = previous ?? 'spring';
-      this.pond.garden.season = previous ?? 'spring';
-      this.scene?.setSeason(previous ?? 'spring');
-      this.toast('这一季景色没有加载出来，先留在原来的池塘');
+      this.settings.season = previous;
+      this.scene?.setSeason(previous);
+      this.toast(COPY.koi.garden.toast.seasonFailed);
     }
   }
 
-  setWeather(weather: GardenWeather): void {
-    this.settings.weather = weather;
-    this.pond.garden.weather = weather;
-    if (weather === 'snow') recordFirst(this.pond, 'firstSnow', '雪落进池塘');
-    this.scene?.setLook(weather, this.settings.night, undefined, this.settings, this.settings.night ? 1 : 0);
+  /** Apply a season the site already decided on (Paper menu, cue replay): repaint only, no hook back. */
+  async applySeason(season: Season): Promise<void> {
+    if (!this.ready) { this.settings.season = season; return; }
+    if (season === this.currentSeason) return;
+    this.settings.season = season;
+    try {
+      const { image, mask } = await this.ensureBackground(season);
+      this.renderer?.setBackground(image, mask, true);
+      this.currentSeason = season;
+      this.scene?.setSeason(season);
+      this.scene?.layout(this.w, this.h);
+      this.scene?.update(0, this.settings);
+      this.scene?.setLook(this.settings.weather, this.settings.night, undefined, this.settings, this.settings.night ? 1 : 0);
+      this.sim.fish.forEach((f: any) => { f.spriteReady = false; });
+      this.uploadSprites();
+      recordFirst(this.pond, season);
+      this.audio?.configure(this.settings);
+      this.syncStatus();
+      this.saveNow();
+    } catch {
+      this.settings.season = this.currentSeason ?? seasonOf(this.settings.season, 'spring');
+    }
+  }
+
+  /** Apply the shared weather word (from the part's state or the site). */
+  applyWeather(word: string): void {
+    const next = gardenWeatherOf(word);
+    if (next === this.settings.weather) return;
+    this.settings.weather = next;
+    this.pond.garden.weather = next;
+    if (next === 'snow') recordFirst(this.pond, 'firstSnow');
+    this.scene?.setLook(next, this.settings.night, undefined, this.settings, this.settings.night ? 1 : 0);
     this.scene?.update(0, this.settings);
     this.audio?.configure(this.settings);
     this.syncStatus();
     this.saveNow();
-    this.toast(`天气：${WEATHER_LABEL[weather]}`);
   }
 
-  // ── One Cast ───────────────────────────────────────────────────────────────
+  private setWeather(next: GardenWeather): void {
+    if (next === this.settings.weather) return;
+    this.applyWeather(next);
+    this.hooks.weatherChanged(next);
+    this.toast(fmt('garden.toast.weather', { weather: COPY.koi.terms.weather[next] }));
+  }
+
+  // ── One Cast (design T11): dt-timed, hold to reel, no timeouts ──────────
+
+  private holding(): boolean {
+    return this.hudHold || this.pulse > 0;
+  }
+
   startCast(): void {
     if (!this.ready || !this.sim) return;
-    if (this.cast && ['cast', 'wait', 'bite', 'reel'].includes(this.cast.state)) return;
+    if (this.cast && this.cast.state !== 'caught') return;
     const target = this.pickCastTarget();
-    if (!target) { this.toast('水面上找不到一个合适的落点'); return; }
-    const rod = { x: this.width * 0.82, y: this.height * 0.73 };
-    this.cast = { state: 'cast', rod, target, t0: performance.now(), progress: 0, bob: { ...rod }, fish: null, bites: 0 };
+    if (!target) { this.toast(COPY.koi.cast.toast.noSpot); return; }
+    const rod = { x: this.w * 0.82, y: this.h * 0.73 };
+    this.cast = { state: 'cast', rod, target, bob: { ...rod }, t: 0, waitT: 0, biteAt: 0, progress: 0, dropT: 0, fish: null };
     this.pond.album.casts += 1;
     this.pond.album.lastCastAt = Date.now();
-    recordFirst(this.pond, 'firstCast', '第一次把竿送出去');
+    recordFirst(this.pond, 'firstCast');
     this.saveNow();
     this.setCastState('cast');
     this.syncCastGeometry();
@@ -758,64 +998,93 @@ export class Garden {
 
   private pickCastTarget(): { x: number; y: number } | null {
     for (let i = 0; i < 40; i += 1) {
-      const x = this.width * (0.2 + Math.random() * 0.62);
-      const y = this.height * (0.22 + Math.random() * 0.52);
+      const x = this.w * (0.2 + Math.random() * 0.62);
+      const y = this.h * (0.22 + Math.random() * 0.52);
       const safe = this.sim.habitat?.project(x, y, 22 * this.sim.scale) || [x, y];
       if (this.sim.isWater(safe[0], safe[1], 12)) return { x: safe[0], y: safe[1] };
     }
-    return { x: this.width * 0.5, y: this.height * 0.55 };
+    return { x: this.w * 0.5, y: this.h * 0.55 };
   }
 
-  private cancelCast(): void {
+  private cancelCast(quiet: boolean): void {
     this.cast = null;
+    this.caught = null;
     this.setCastState('idle');
-    this.castPath.setAttribute('d', '');
-    this.castBobber.setAttribute('transform', 'translate(-100,-100)');
-    this.toast('收竿了。水面又静下来。');
+    this.syncCastGeometry();
+    if (!quiet) this.toast(COPY.koi.cast.toast.cancelled);
   }
 
-  private updateCast(now: number): void {
+  private updateCast(dt: number, t: number): void {
     if (!this.cast || !this.scene) return;
     const c = this.cast;
+    const scale = this.scene.scale;
     if (c.state === 'cast') {
-      const t = Math.min(1, (now - c.t0) / 680);
-      const e = 1 - (1 - t) * (1 - t);
+      c.t += dt;
+      const k = Math.min(1, c.t / CAST_FLIGHT);
+      const e = 1 - (1 - k) * (1 - k);
       c.bob.x = c.rod.x + (c.target.x - c.rod.x) * e;
-      c.bob.y = c.rod.y + (c.target.y - c.rod.y) * e - Math.sin(Math.PI * t) * 90;
-      if (t >= 1) {
+      c.bob.y = c.rod.y + (c.target.y - c.rod.y) * e - Math.sin(Math.PI * k) * 90;
+      if (k >= 1) {
         c.bob.x = c.target.x;
         c.bob.y = c.target.y;
         c.state = 'wait';
-        c.biteAt = now + 2400 + Math.random() * 4800;
-        this.scene.drop(c.target.x, c.target.y, 9 * this.scene.scale, 0.55);
+        c.waitT = 0;
+        // A fish comes in 3.2-8.2 s after the float lands (4-12 s after the cast, counted in dt).
+        c.biteAt = BITE_MIN + Math.random() * BITE_SPREAD;
+        this.scene.drop(c.target.x, c.target.y, 9 * scale, 0.55);
         this.setCastState('wait');
       }
     } else if (c.state === 'wait') {
-      c.bob.y = c.target.y + Math.sin(now / 620) * 2.2;
-      if (now >= c.biteAt) {
+      c.waitT += dt;
+      c.bob.y = c.target.y + Math.sin(t * 1.6) * 2.2;
+      if (c.waitT >= c.biteAt) {
         c.state = 'bite';
-        c.biteUntil = now + 2600;
-        this.scene.drop(c.target.x, c.target.y, 12 * this.scene.scale, 0.75);
-        if (this.audio?.active) this.audio.tap();
-        this.toast('浮漂沉了一下。收线。');
+        c.waitT = 0; // bite has its own clock: it stays readable for >= 0.6 s even if the pointer never released
+        this.scene.drop(c.target.x, c.target.y, 12 * scale, 0.75);
+        this.audio?.tap?.();
+        this.toast(COPY.koi.cast.toast.bite);
         this.setCastState('bite');
       }
     } else if (c.state === 'bite') {
-      c.bob.y = c.target.y + 4.5 + Math.sin(now / 90) * 1.4;
-      if (now >= c.biteUntil) {
-        this.cast = null;
-        this.setCastState('idle');
-        this.toast('它把饵吐了。没关系，再抛一竿。');
-      }
+      c.waitT += dt;
+      c.bob.y = c.target.y + 4.5 + Math.sin(t * 11) * 1.4;
+      // The bite is readable for at least 0.6 s before a hold that never released starts the reel.
+      if (c.waitT >= 0.6 && (this.pointerDown || this.holding())) this.beginReel();
     } else if (c.state === 'reel') {
-      c.bob.y = c.target.y + 3 + Math.sin(now / 65) * 2;
-      if (now - c.reelAt > 12000) {
-        this.cast = null;
-        this.setCastState('idle');
-        this.toast('线松了，它溜走了。没有损失，再抛一竿。');
+      c.bob.y = c.target.y + 3 + Math.sin(t * 15) * 2;
+      const hold = this.pointerDown || this.holding();
+      if (hold) {
+        c.progress = Math.min(1, c.progress + dt * REEL_RATE);
+        c.dropT += dt;
+        if (c.dropT > 0.4) { c.dropT = 0; this.scene.drop(c.target.x, c.target.y, 10 * scale, 0.5); this.audio?.tap?.(); }
+        const fill = this.castHud.querySelector('.bar i') as HTMLElement | null;
+        if (fill) fill.style.width = `${Math.round(c.progress * 100)}%`;
+        if (c.progress >= 1) {
+          c.state = 'caught';
+          this.caught = c.fish;
+          this.setCastState('caught');
+          this.showCastCard();
+        }
       }
     }
     this.syncCastGeometry();
+  }
+
+  private beginReel(): void {
+    const c = this.cast;
+    if (!c || c.state !== 'bite') return;
+    c.state = 'reel';
+    c.progress = 0.08;
+    c.dropT = 0;
+    c.fish = P.createFish(this.sim.fish.length + 3, P.randomSeed(Date.now() & 0xffff));
+    c.fish.palette = Math.floor(Math.random() * 7);
+    c.fish.seed = Math.floor(Math.random() * 100000);
+    c.fish.size = 0.78 + Math.random() * 0.22;
+    c.fish.baseSize = c.fish.size;
+    c.fish.name = randomName();
+    this.scene.drop(c.target.x, c.target.y, 14 * this.scene.scale, 0.8);
+    this.audio?.gulp?.();
+    this.setCastState('reel');
   }
 
   private syncCastGeometry(): void {
@@ -824,53 +1093,21 @@ export class Garden {
       this.castBobber.setAttribute('transform', 'translate(-100,-100)');
       return;
     }
-    const c = this.cast;
-    const bob = c.bob;
-    const rod = c.rod;
+    const { bob, rod } = this.cast;
     const cx = (rod.x + bob.x) / 2;
     const cy = Math.min(rod.y, bob.y) - 48;
     this.castPath.setAttribute('d', `M ${rod.x.toFixed(1)} ${rod.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${bob.x.toFixed(1)} ${bob.y.toFixed(1)}`);
     this.castBobber.setAttribute('transform', `translate(${bob.x.toFixed(1)},${bob.y.toFixed(1)})`);
   }
 
-  private reelOnce(): void {
-    if (!this.cast || this.cast.state !== 'bite' && this.cast.state !== 'reel') return;
-    const c = this.cast;
-    if (c.state === 'bite') {
-      c.state = 'reel';
-      c.progress = 0.08;
-      c.reelAt = performance.now();
-      c.fish = P.createFish(c.fishIndex || this.sim.fish.length + 3, P.randomSeed(Date.now() & 0xffff));
-      c.fish.palette = Math.floor(Math.random() * 7);
-      c.fish.seed = Math.floor(Math.random() * 100000);
-      c.fish.size = 0.78 + Math.random() * 0.22;
-      c.fish.baseSize = c.fish.size;
-      c.fish.name = c.fish.name || '一尾';
-      this.scene.drop(c.target.x, c.target.y, 14 * this.scene.scale, 0.8);
-      if (this.audio?.active) this.audio.gulp();
-      this.setCastState('reel');
-    } else {
-      c.progress = Math.min(1, c.progress + 0.46);
-      const fill = this.castHud.querySelector('.bar i') as HTMLElement | null;
-      if (fill) fill.style.width = `${Math.round(c.progress * 100)}%`;
-      this.scene.drop(c.target.x, c.target.y, 10 * this.scene.scale, 0.5);
-      if (this.audio?.active) this.audio.tap();
-      if (c.progress >= 1) {
-        c.state = 'caught';
-        this.caught = c.fish;
-        this.setCastState('caught');
-        this.showCastCard();
-      }
-    }
-  }
-
   private showCastCard(): void {
     if (!this.caught) return;
     const dialog = document.getElementById('cast-card') as HTMLDialogElement;
     const fish = this.caught;
+    const C = COPY.koi.cast.card;
     const cc = el('div', 'cc');
-    cc.appendChild(el('p', 'k', 'ONE CAST · 你钓上来一条'));
-    cc.appendChild(el('h2', undefined, fish.name || '一尾锦鲤'));
+    cc.appendChild(el('p', 'k', C.kicker));
+    cc.appendChild(el('h2', undefined, fish.name));
     const stage = el('div', 'fish-stage');
     const img = el('div', 'fish-img');
     stage.appendChild(img);
@@ -879,71 +1116,84 @@ export class Garden {
     const input = el('input') as HTMLInputElement;
     input.type = 'text';
     input.maxLength = 12;
-    input.placeholder = '给它起个名字';
+    input.placeholder = C.namePlaceholder;
+    input.setAttribute('aria-label', C.namePlaceholder);
     input.value = fish.name || '';
-    const randomName = button('换个名字', undefined, 'secondary');
-    randomName.onclick = () => {
-      const names = ['小满', '锦时', '丹朱', '听雨', '白露', '金盏', '青禾', '望舒', '知秋', '浮玉', '映月', '点绛', '春水', '琥珀', '松墨', '桃夭', '长安', '涟漪', '拾光', '朝露', '小暑', '如意', '团团'];
-      input.value = names[Math.floor(Math.random() * names.length)];
-    };
-    nameRow.append(input, randomName);
+    const randomNameButton = button(C.randomName, undefined, 'secondary');
+    randomNameButton.onclick = () => { input.value = randomName(); };
+    nameRow.append(input, randomNameButton);
     cc.appendChild(nameRow);
     const pal = el('div', 'pal');
+    const paint = () => { img.style.backgroundImage = `url("${this.fishPreview(fish, 560, 230)}")`; };
     for (let i = 0; i < 7; i += 1) {
       const sw = el('button', 'sw') as HTMLButtonElement;
       sw.type = 'button';
       sw.style.background = P.PALETTES[i].spot;
       sw.setAttribute('aria-pressed', String(fish.palette === i));
+      sw.setAttribute('aria-label', fmt('cast.card.paletteAria', { name: paletteLabel({ palette: i }) }));
       sw.onclick = () => {
         fish.palette = i;
         for (const other of Array.from(pal.children)) other.setAttribute('aria-pressed', String(other === sw));
-        img.style.backgroundImage = `url("${this.fishPreview(fish, 560, 230)}")`;
+        paint();
       };
       pal.appendChild(sw);
     }
     cc.appendChild(pal);
     const actions = el('div', 'actions');
-    const keep = button('留在池塘', undefined, 'primary');
-    keep.disabled = this.sim.fish.length >= 60;
-    const release = button('放生', undefined, 'secondary');
+    const keep = button(C.keep, undefined, 'primary');
+    keep.disabled = this.sim.fish.length >= POND_CAP;
+    const release = button(C.release, undefined, 'secondary');
     keep.onclick = () => {
-      if (this.sim.fish.length >= 60) { this.toast('池塘最多容纳 60 尾锦鲤；这一尾只能放生'); return; }
-      fish.name = (input.value.trim() || fish.name || '一尾').slice(0, 12);
+      if (this.sim.fish.length >= POND_CAP) { this.toast(COPY.koi.cast.toast.pondFull); return; }
+      fish.name = (input.value.trim() || fish.name || COPY.koi.terms.fishNameUnnamed).slice(0, 12);
       fish.id = `koi-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       fish.born = Date.now();
+      fish.spriteReady = false;
       this.sim.fish.push(fish);
       this.uploadSprites();
       this.pond.album.keeps += 1;
-      recordFirst(this.pond, 'firstKeep', `${fish.name} 留了下来`);
+      recordFirst(this.pond, 'firstKeep');
       this.saveNow();
       this.cast = null;
       this.caught = null;
       dialog.close();
       this.setCastState('idle');
+      this.syncCastGeometry();
       this.syncStatus();
-      this.toast(`${fish.name} 游进了池塘`);
+      this.toast(fmt('cast.toast.kept', { name: fish.name }));
     };
     release.onclick = () => {
-      this.pond.album.releases += 1;
-      this.pond.album.releasedFish += 1;
-      recordFirst(this.pond, 'firstRelease', '第一次把鱼放回水里');
-      this.saveNow();
-      this.cast = null;
-      this.caught = null;
-      dialog.close();
-      this.setCastState('idle');
-      this.toast('你把它放回水里。它摆了一下尾，游远了。');
+      this.openConfirm(
+        COPY.koi.garden.confirm.releaseKicker,
+        fmt('garden.confirm.releaseTitle', { name: fish.name }),
+        COPY.koi.garden.confirm.releaseBody,
+        COPY.koi.garden.confirm.releaseOk,
+        COPY.koi.garden.confirm.cancel,
+        () => {
+          this.pond.album.releases += 1;
+          this.pond.album.releasedFish += 1;
+          recordFirst(this.pond, 'firstRelease');
+          this.saveNow();
+          this.cast = null;
+          this.caught = null;
+          dialog.close();
+          this.setCastState('idle');
+          this.syncCastGeometry();
+          this.toast(COPY.koi.cast.toast.released);
+        },
+        () => this.showCastCard(),
+      );
     };
     actions.append(keep, release);
     cc.appendChild(actions);
-    const note = el('p', 'note', `池塘 ${this.sim.fish.length}/60 尾 · 不上锁，不扣体力，也没有倒计时。`);
-    cc.appendChild(note);
+    cc.appendChild(el('p', 'note', fmt('cast.card.note', { count: this.sim.fish.length })));
     dialog.replaceChildren(cc);
-    img.style.backgroundImage = `url("${this.fishPreview(fish, 560, 230)}")`;
-    this.openDialog(dialog);
+    paint();
+    openDialog(dialog);
   }
 
-  // ── fish album / firsts ───────────────────────────────────────────────────
+  // ── fish album / firsts / drawn koi ─────────────────────────────────────
+
   private openPanel(mode: string): void {
     this.panelMode = mode;
     this.panel.hidden = false;
@@ -955,184 +1205,253 @@ export class Garden {
     this.panelMode = '';
   }
 
+  private openHead(kicker: string, title: string): void {
+    this.panelKicker.textContent = kicker;
+    this.panelTitle.textContent = title;
+  }
+
   private renderPanel(): void {
     if (this.panel.hidden) return;
+    const Pn = COPY.koi.garden.panel;
     this.panelBody.replaceChildren();
     if (this.panelMode === 'fish') {
-      this.panelKicker.textContent = 'MY LITTLE FRIENDS';
-      this.panelTitle.textContent = '我的鱼';
-      this.panelBody.appendChild(el('p', undefined, `池塘里现在有 ${this.sim?.fish.length ?? 0} 尾锦鲤。点名字可以改名，点“绘”可以在鱼身上画几笔。`));
-      const list = el('div', 'g-list');
       const fish = this.sim?.fish || [];
-      if (!fish.length) list.appendChild(el('div', 'g-empty', '还没有鱼。去抛一竿，或者从 pond.json 导入。'));
-      for (const f of fish) {
-        const row = el('div', 'g-fish');
-        const ph = el('div', 'ph');
-        const im = el('div', 'im');
-        im.style.backgroundImage = `url("${this.fishPreview(f, 116, 68)}")`;
-        ph.appendChild(im);
-        const meta = el('div', 'meta');
-        const nm = el('div', 'nm', f.name);
-        nm.title = f.name;
-        nm.style.cursor = 'pointer';
-        nm.onclick = () => this.openNameDialog(f.name, (name) => { f.name = name; this.saveNow(); this.renderPanel(); this.syncStatus(); });
-        const sub = el('div', 'sub', `${PALETTE_NAMES[f.palette] || '锦鲤'} · ${TEMPER_LABEL[f.temper] || '随缘'} · 吃过 ${f.eaten || 0} 粒`);
-        meta.append(nm, sub);
-        const acts = el('div', 'acts');
-        const draw = button('绘', undefined, '');
-        draw.className = '';
-        draw.style.cssText = 'appearance:none;border:0;background:rgba(55,73,64,.07);border-radius:6px;padding:5px 6px;color:rgba(38,51,45,.7);font:10px/1 ui-monospace,Menlo,"PingFang SC",monospace;cursor:pointer';
-        draw.onclick = () => this.openPaintDialog(f);
-        const rand = button('换', undefined, '');
-        rand.style.cssText = draw.style.cssText;
-        rand.onclick = () => { f.seed = Math.floor(Math.random() * 100000); f.spriteReady = false; this.uploadSprites(); this.saveNow(); this.renderPanel(); };
-        const out = button('放', undefined, '');
-        out.style.cssText = draw.style.cssText;
-        out.onclick = () => {
-          if (this.sim.fish.length <= 1) { this.toast('至少留一尾鱼在池塘里'); return; }
-          this.sim.fish.splice(this.sim.fish.indexOf(f), 1);
-          this.sim.fish.forEach((x: any, i: number) => { x.spriteCell = undefined; });
-          this.uploadSprites();
-          this.pond.album.releases += 1;
-          this.pond.album.releasedFish += 1;
-          recordFirst(this.pond, 'firstRelease', '第一次把鱼放回水里');
-          this.saveNow(); this.renderPanel(); this.syncStatus();
-          this.toast(`${f.name} 回到了水里`);
-        };
-        acts.append(draw, rand, out);
-        row.append(ph, meta, acts);
-        list.appendChild(row);
-      }
+      this.openHead(Pn.fishKicker, Pn.fishTitle);
+      this.panelBody.appendChild(el('p', undefined, fmt('garden.panel.fishIntro', { count: fish.length })));
+      const list = el('div', 'g-list');
+      if (!fish.length) list.appendChild(el('div', 'g-empty', Pn.fishEmpty));
+      for (const f of fish) list.appendChild(this.fishRow(f));
       this.panelBody.appendChild(list);
     } else if (this.panelMode === 'album') {
-      this.panelKicker.textContent = 'POND ALBUM';
-      this.panelTitle.textContent = 'Album';
-      this.panelBody.appendChild(el('p', undefined, '不是图鉴，也不催你收集。这里只记下已经发生的事。'));
+      this.openHead(Pn.albumKicker, Pn.albumTitle);
+      this.panelBody.appendChild(el('p', undefined, Pn.albumIntro));
+      const A = COPY.koi.album;
       const stats = el('div', 'g-stats');
-      for (const [n, label] of [[this.sim?.fish.length ?? 0, '尾鱼'], [this.pond.album.casts, '次抛竿'], [this.pond.album.keeps, '次留下'], [this.pond.album.releases, '次放生'], [this.pond.album.releasedFish, '尾放回'], [Object.keys(this.pond.album.firsts).length, '个第一次']] as Array<[number, string]>) {
+      const count = this.sim?.fish.length ?? 0;
+      const firsts = Object.keys(this.pond.album.firsts).length;
+      for (const [n, label] of [
+        [count, A.stat.fish], [this.pond.album.casts, A.stat.casts], [this.pond.album.keeps, A.stat.keeps],
+        [this.pond.album.releases, A.stat.releases], [this.pond.album.releasedFish, A.stat.releasedFish], [firsts, A.stat.firsts],
+      ] as Array<[number, string]>) {
         const s = el('div', 'g-stat');
         s.append(el('b', undefined, String(n)), el('span', undefined, label));
         stats.appendChild(s);
       }
       this.panelBody.appendChild(stats);
-      this.panelBody.appendChild(el('h4', undefined, 'FIRSTS'));
-      const firsts = el('div', 'g-firsts');
-      let firstIndex = 0;
+      this.panelBody.appendChild(el('h4', undefined, Pn.firstsHeading));
+      const firstList = el('div', 'g-firsts');
+      let index = 0;
       for (const [key, value] of Object.entries(this.pond.album.firsts)) {
-        firstIndex += 1;
+        index += 1;
         const row = el('div', 'g-first');
-        row.appendChild(el('div', 'no', String(firstIndex).padStart(2, '0')));
+        row.appendChild(el('div', 'no', String(index).padStart(2, '0')));
         const t = el('div');
-        t.appendChild(el('div', 't', FIRST_LABEL[key] || key));
+        const known = (COPY.koi.firsts as Record<string, unknown>)[key];
+        t.appendChild(el('div', 't', fmt(known ? `firsts.${key}` : 'firsts.unknown', { date: fmtDate(value) })));
         t.appendChild(el('div', 'd', fmtDate(value)));
         row.appendChild(t);
-        firsts.appendChild(row);
+        firstList.appendChild(row);
       }
-      if (!firsts.children.length) firsts.appendChild(el('div', 'g-empty', '还没有第一次。抛一竿，或等一场雪。'));
-      this.panelBody.appendChild(firsts);
-      this.panelBody.appendChild(el('h4', undefined, 'FOOD RANK'));
-      const rank = [...(this.sim?.fish || [])].sort((a, b) => (b.eaten || 0) - (a.eaten || 0)).slice(0, 6);
+      if (!firstList.children.length) firstList.appendChild(el('div', 'g-empty', Pn.firstsEmpty));
+      this.panelBody.appendChild(firstList);
+      this.panelBody.appendChild(el('h4', undefined, Pn.rankHeading));
+      const rank = [...(this.sim?.fish || [])].sort((a: any, b: any) => (b.eaten || 0) - (a.eaten || 0)).slice(0, 6);
       const rankList = el('div', 'g-list');
-      for (const f of rank) {
-        const row = el('div', 'g-fish');
-        row.appendChild(el('div', 'nm', `${f.name} · ${f.eaten || 0} 粒`));
-        rankList.appendChild(row);
-      }
+      for (const f of rank) rankList.appendChild(el('div', 'g-fish', fmt('album.rankRow', { name: f.name, eaten: f.eaten || 0 })));
       this.panelBody.appendChild(rankList);
-      this.panelBody.appendChild(el('h4', undefined, 'PORTABLE POND'));
+      // Drawn koi: those back on their paper page are listed with a way back into the water.
+      this.panelBody.appendChild(el('h4', undefined, A.drawn.heading));
+      const drawn = (this.pond.garden.fish || []).filter((f) => f.art);
+      const drawnList = el('div', 'g-list');
+      if (!drawn.length) drawnList.appendChild(el('div', 'g-empty', A.drawn.empty));
+      for (const d of drawn) {
+        const row = el('div', 'g-fish');
+        const meta = el('div', 'meta');
+        meta.appendChild(el('div', 'nm', d.name || COPY.koi.terms.fishNameUnnamed));
+        meta.appendChild(el('div', 'sub', fmt('album.drawn.born', { date: d.born ? fmtDate(new Date(d.born).toISOString()) : '' })));
+        row.appendChild(meta);
+        if (d.album) {
+          const back = button(A.drawn.returnToPond, undefined, '');
+          back.onclick = () => {
+            const f = this.toSimFish({ ...d, album: false });
+            if (!f || !this.addDrawnFish({ ...d, album: false })) { this.toast(COPY.koi.draw.toast.pondFull); return; }
+            const i = (this.pond.garden.fish || []).findIndex((x) => x.id === d.id && x.album);
+            if (i >= 0) this.pond.garden.fish.splice(i, 1);
+            this.saveNow();
+            this.renderPanel();
+            this.syncStatus();
+            this.toast(fmt('album.drawn.returnedToPond', { name: d.name }));
+          };
+          row.appendChild(back);
+        }
+        drawnList.appendChild(row);
+      }
+      this.panelBody.appendChild(drawnList);
+      this.panelBody.appendChild(el('h4', undefined, Pn.portableHeading));
       const acts = el('div', 'g-panel-actions');
-      const exp = button('导出 pond.json', 'export', 'g-action');
+      const exp = button(A.export.button, 'export', 'g-action');
       exp.onclick = () => this.downloadPond();
-      const imp = button('导入 pond.json', 'import', 'g-action ghost');
+      const imp = button(A.import.button, 'import', 'g-action ghost');
       const file = el('input') as HTMLInputElement;
       file.type = 'file';
       file.accept = 'application/json,.json';
-      file.style.display = 'none';
+      file.hidden = true;
       file.onchange = () => {
-        const f = file.files?.[0];
-        if (!f) return;
+        const picked = file.files?.[0];
+        if (!picked) return;
         const reader = new FileReader();
         reader.onload = () => {
-          const text = String(reader.result || '');
-          try {
-            const obj = JSON.parse(text);
-            const normal = P.sanitizeSave({ fish: obj.garden?.fish || obj.fish || [], settings: {}, daily: {} });
-            if (!normal?.fish?.length) throw new Error('没有可用的鱼记录');
-            const res = importPondText(text);
-            if (!res.ok) { this.toast(res.error); return; }
-            this.reloadFrom(res.pond);
-            this.toast('pond.json 已导入，池塘重新接上');
-          } catch (error) {
-            this.toast(`导入失败：${String(error)}`);
-          }
+          const res = importPondText(String(reader.result || ''));
+          if (!res.ok) { this.toast(res.error); return; }
+          this.reloadFrom(res.pond);
+          this.toast(A.import.done);
         };
-        reader.readAsText(f);
+        reader.readAsText(picked);
       };
       imp.onclick = () => file.click();
       acts.append(exp, imp, file);
       this.panelBody.appendChild(acts);
-      const credit = el('p', 'g-credit', 'Artwork / simulation: MoYu (YYTT20261026), adapted. Water & field recordings: jackthemurray (CC0), Shyamal (CC0), Gravity Sound — “Leaves in the Wind”, CC BY 4.0.');
-      this.panelBody.appendChild(credit);
+      this.panelBody.appendChild(el('p', 'g-credit', A.credit));
     } else if (this.panelMode === 'season') {
-      this.panelKicker.textContent = 'FOUR SEASONS';
-      this.panelTitle.textContent = '换一季';
-      this.panelBody.appendChild(el('p', undefined, '季节只换画、换光、换水里的花叶；鱼还是同一池鱼。'));
+      this.openHead(Pn.seasonKicker, Pn.seasonTitle);
+      this.panelBody.appendChild(el('p', undefined, Pn.seasonIntro));
       const grid = el('div', 'g-season');
-      for (const season of ['spring', 'summer', 'autumn', 'winter'] as Season[]) {
+      for (const season of SEASONS) {
         const b = el('button') as HTMLButtonElement;
         b.type = 'button';
         b.setAttribute('aria-pressed', String(this.settings.season === season));
         const bg = el('div', 'bg');
         bg.style.backgroundImage = `url("${this.assets.thumbs[season]}")`;
         const sh = el('div', 'sh');
-        const lb = el('div', 'lb', SEASON_LABEL[season]);
+        const lb = el('div', 'lb', COPY.koi.terms.season[season]);
         b.append(bg, sh, lb);
         b.onclick = () => { void this.setSeason(season); this.renderPanel(); };
         grid.appendChild(b);
       }
       this.panelBody.appendChild(grid);
     } else if (this.panelMode === 'weather') {
-      this.panelKicker.textContent = 'WEATHER WITHOUT FAILURE';
-      this.panelTitle.textContent = '天气';
-      this.panelBody.appendChild(el('p', undefined, '没有倒计时，也不会因为下雨或下雪扣掉什么。只是换一种看水的方式。'));
+      this.openHead(Pn.weatherKicker, Pn.weatherTitle);
+      this.panelBody.appendChild(el('p', undefined, Pn.weatherIntro));
       const row = el('div', 'g-pill-row');
-      for (const weather of ['sunny', 'cloudy', 'rain', 'snow'] as GardenWeather[]) {
-        const b = button(WEATHER_LABEL[weather], undefined, 'g-pill');
+      for (const weather of GARDEN_WEATHER) {
+        const b = button(COPY.koi.terms.weather[weather], undefined, 'g-pill');
         b.setAttribute('aria-pressed', String(this.settings.weather === weather));
         b.onclick = () => { this.setWeather(weather); this.renderPanel(); };
         row.appendChild(b);
       }
       this.panelBody.appendChild(row);
-      const night = button(this.settings.night ? '收起月色' : '月下观鱼', 'night', 'g-pill');
+      const night = button(this.settings.night ? Pn.nightOff : Pn.nightOn, 'night', 'g-pill');
       night.setAttribute('aria-pressed', String(this.settings.night));
       night.onclick = () => { this.toggleNight(); this.renderPanel(); };
       this.panelBody.appendChild(night);
-      const names = button(this.settings.names ? '名字：开' : '名字：关', 'fish', 'g-pill');
+      const names = button(this.settings.names ? Pn.namesOff : Pn.namesOn, 'fish', 'g-pill');
       names.setAttribute('aria-pressed', String(this.settings.names));
-      names.onclick = () => { this.settings.names = !this.settings.names; this.pond.garden.names = this.settings.names; this.saveNow(); this.renderPanel(); };
+      names.onclick = () => this.toggleNames();
       this.panelBody.appendChild(names);
     }
   }
 
+  private fishRow(f: any): HTMLElement {
+    const Pn = COPY.koi.garden.panel;
+    const row = el('div', 'g-fish');
+    const ph = el('div', 'ph');
+    const im = el('div', 'im');
+    im.style.backgroundImage = `url("${this.fishPreview(f, 116, 68)}")`;
+    ph.appendChild(im);
+    const meta = el('div', 'meta');
+    const nm = el('div', 'nm', f.name);
+    nm.title = f.name;
+    nm.style.cursor = 'pointer';
+    nm.onclick = () => this.openNameDialog(f.name, (name) => { f.name = name; this.saveNow(); this.renderPanel(); });
+    const sub = f.art
+      ? fmt('garden.panel.drawnMeta', { by: f.art.by || Pn.unsigned, n: f.saved?.generation ?? 0 })
+      : fmt('garden.panel.fishMeta', { palette: paletteLabel(f), temper: temperLabel(f), eaten: f.eaten || 0 });
+    meta.append(nm, el('div', 'sub', sub));
+    const acts = el('div', 'acts');
+    const paint = button(Pn.paint, undefined, '');
+    paint.onclick = () => this.openPaintDialog(f);
+    acts.appendChild(paint);
+    if (f.art) {
+      // A drawn koi is not released: it goes back onto its paper page (and can come back).
+      const back = button(Pn.takeBack, undefined, '');
+      back.onclick = () => this.takeBack(f);
+      acts.appendChild(back);
+    } else {
+      const rand = button(Pn.reroll, undefined, '');
+      rand.onclick = () => { f.seed = Math.floor(Math.random() * 100000); f.spriteReady = false; this.uploadSprites(); this.saveNow(); this.renderPanel(); };
+      const out = button(Pn.release, undefined, '');
+      out.onclick = () => {
+        if (this.sim.fish.length <= 1) { this.toast(COPY.koi.garden.toast.lastKoi); return; }
+        const name = f.name;
+        this.openConfirm(
+          COPY.koi.garden.confirm.releaseKicker,
+          fmt('garden.confirm.releaseTitle', { name }),
+          COPY.koi.garden.confirm.releaseBody,
+          COPY.koi.garden.confirm.releaseOk,
+          COPY.koi.garden.confirm.cancel,
+          () => {
+            const at = this.sim.fish.indexOf(f);
+            if (at < 0) return;
+            this.sim.fish.splice(at, 1);
+            this.sim.fish.forEach((x: any, i: number) => { x.spriteCell = undefined; x.spriteReady = false; });
+            this.uploadSprites();
+            this.pond.album.releases += 1;
+            this.pond.album.releasedFish += 1;
+            recordFirst(this.pond, 'firstRelease');
+            this.saveNow();
+            this.renderPanel();
+            this.syncStatus();
+            this.toast(fmt('garden.toast.released', { name }));
+          },
+          () => this.closePanel(),
+        );
+      };
+      acts.append(rand, out);
+    }
+    row.append(ph, meta, acts);
+    return row;
+  }
+
+  /** Drawn koi -> its paper page: out of the simulation, kept in the save with `album: true`. */
+  private takeBack(f: any): void {
+    if (this.sim.fish.length <= 1) { this.toast(COPY.koi.garden.toast.lastKoi); return; }
+    const at = this.sim.fish.indexOf(f);
+    if (at < 0) return;
+    const saved: GardenFishSave = { ...(f.saved || {}), id: f.id, name: f.name, palette: f.palette, temper: f.temper, size: f.size, baseSize: f.baseSize, born: f.born, lastMeal: f.lastMeal, friend: f.friend, seed: f.seed, eaten: f.eaten, marks: Array.isArray(f.marks) ? f.marks.slice(0, 400) : [], art: f.art, album: true };
+    if (f.saved?.generation !== undefined) saved.generation = f.saved.generation;
+    this.sim.fish.splice(at, 1);
+    this.sim.fish.forEach((x: any, i: number) => { x.spriteCell = undefined; x.spriteReady = false; });
+    this.uploadSprites();
+    this.pond.garden.fish = [...this.writeFish(), ...this.albumFish(), saved];
+    this.saveNow();
+    this.renderPanel();
+    this.syncStatus();
+    this.toast(COPY.koi.draw.toast.returned);
+  }
+
   private reloadFrom(pond: PondSave): void {
+    // Keep the same PondSave object (the site holds a reference to it): copy the fields over.
     Object.assign(this.pond, pond);
-    Object.assign(this.pond.garden, pond.garden);
-    Object.assign(this.pond.album, pond.album);
+    this.pond.garden = pond.garden;
+    this.pond.album = pond.album;
+    this.pond.paper = pond.paper;
     this.settings = this.settingsFromPond();
-    // Rebuilding the scene is safest after an import; the old renderer is kept but re-pointed.
+    this.settings.quality = this.lod === 'low' ? 'eco' : 'high';
     if (this.renderer && this.scene) {
-      this.scene.sim = this.sim;
       const fish = this.fishFromPond();
       this.sim.fish.splice(0, this.sim.fish.length, ...fish);
-      this.scene.layout(this.width, this.height);
+      this.sim.fish.forEach((x: any) => { x.spriteCell = undefined; x.spriteReady = false; });
+      this.scene.sim = this.sim;
+      this.scene.layout(this.w, this.h);
       this.scene.setSeason(this.settings.season);
       this.scene.setLook(this.settings.weather, this.settings.night, undefined, this.settings, this.settings.night ? 1 : 0);
       this.scene.update(0, this.settings);
       this.audio?.configure(this.settings);
-      if (this.ready && this.settings.season !== this.currentSeason) void this.setSeason(this.settings.season);
+      if (this.settings.season !== this.currentSeason) void this.applySeason(this.settings.season);
       this.uploadSprites();
       this.syncStatus();
       this.syncDock();
+      this.renderPanel();
     }
   }
 
@@ -1147,10 +1466,11 @@ export class Garden {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
-    this.toast('pond.json 已经带到你手里');
+    this.toast(COPY.koi.album.export.done);
   }
 
   // ── dialogs / preview / hand-paint ────────────────────────────────────────
+
   private fishPreview(fish: any, width: number, height: number): string {
     const c = document.createElement('canvas');
     c.width = width;
@@ -1163,45 +1483,51 @@ export class Garden {
     return c.toDataURL('image/png');
   }
 
-  private openNameDialog(initial: string, onSave: (name: string) => void): void {
-    const dialog = document.getElementById('name-dialog') as HTMLDialogElement;
+  private drawNames(): void {
+    if (!this.settings.names) { this.labels?.remove(); return; }
+    let host = this.labels;
+    if (!host) {
+      host = el('div');
+      host.id = 'garden-labels';
+      this.labels = host;
+      this.root.appendChild(host);
+    }
+    host.replaceChildren();
+    for (const f of this.sim.fish) {
+      const label = el('i', undefined, f.name);
+      label.style.left = `${(f.x * 100).toFixed(2)}%`;
+      label.style.top = `${(f.y * 100).toFixed(2)}%`;
+      host.appendChild(label);
+    }
+  }
+
+  private openConfirm(kicker: string, title: string, body: string, okLabel: string, cancelLabel: string, onOk: () => void, onCancel: () => void): void {
+    const dialog = document.getElementById('cast-card') as HTMLDialogElement;
     const cc = el('div', 'cc');
-    cc.appendChild(el('p', 'k', 'A NAME FOR THE POND'));
-    cc.appendChild(el('h2', undefined, '给它一个名字'));
-    const row = el('div', 'row');
-    const input = el('input') as HTMLInputElement;
-    input.type = 'text';
-    input.maxLength = 12;
-    input.value = initial;
-    const rand = button('换一个', undefined, 'secondary');
-    rand.onclick = () => {
-      const names = ['小满', '听雨', '白露', '金盏', '青禾', '望舒', '知秋', '浮玉', '映月', '点绛', '春水', '琥珀', '松墨', '桃夭', '长安', '涟漪', '拾光', '朝露', '小暑', '如意', '团团'];
-      input.value = names[Math.floor(Math.random() * names.length)];
-    };
-    row.append(input, rand);
-    cc.appendChild(row);
+    cc.appendChild(el('p', 'k', kicker));
+    cc.appendChild(el('h2', undefined, title));
+    cc.appendChild(el('p', undefined, body));
     const actions = el('div', 'actions');
-    const save = button('就叫这个名字', undefined, 'primary');
-    save.onclick = () => {
-      const name = input.value.trim().slice(0, 12);
-      if (!name) return;
-      onSave(name);
-      dialog.close();
-    };
-    const cancel = button('先不改', undefined, 'secondary');
-    cancel.onclick = () => dialog.close();
-    actions.append(save, cancel);
+    const ok = button(okLabel, undefined, 'primary');
+    ok.onclick = () => { dialog.close(); onOk(); };
+    const cancel = button(cancelLabel, undefined, 'secondary');
+    cancel.onclick = () => { dialog.close(); onCancel(); };
+    actions.append(ok, cancel);
     cc.appendChild(actions);
-    cc.appendChild(el('p', 'note', '名字只留在这台设备上。不会上传，也不做账号。'));
     dialog.replaceChildren(cc);
-    this.openDialog(dialog);
+    openDialog(dialog);
+  }
+
+  private openNameDialog(initial: string, onSave: (name: string) => void): void {
+    openNameDialog(initial, onSave);
   }
 
   private openPaintDialog(fish: any): void {
     const dialog = document.getElementById('paint-dialog') as HTMLDialogElement;
+    const Pd = COPY.koi.garden.paintDialog;
     const cc = el('div', 'cc');
-    cc.appendChild(el('p', 'k', 'HAND-PAINTED'));
-    cc.appendChild(el('h2', undefined, `给 ${fish.name} 画几笔`));
+    cc.appendChild(el('p', 'k', Pd.kicker));
+    cc.appendChild(el('h2', undefined, fmt('garden.paintDialog.title', { name: fish.name })));
     const stage = el('div', 'fish-stage');
     const img = el('div', 'fish-img');
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -1247,46 +1573,101 @@ export class Garden {
     const colorInput = el('input') as HTMLInputElement;
     colorInput.type = 'color';
     colorInput.value = '#bc5036';
-    colorInput.style.cssText = 'width:42px;height:34px;border:0;background:transparent;padding:0';
-    const clear = button('清除', undefined, 'secondary');
+    const clear = button(Pd.clear, undefined, 'secondary');
     clear.onclick = () => { marks.length = 0; draw(); };
     row.append(colorInput, clear);
     cc.appendChild(row);
     const actions = el('div', 'actions');
-    const save = button('画好了', undefined, 'primary');
+    const save = button(Pd.save, undefined, 'primary');
     save.onclick = () => {
       fish.marks = marks;
       fish.spriteReady = false;
       this.uploadSprites();
-      this.pond.album.firsts.firstPaint = this.pond.album.firsts.firstPaint || `${new Date().toISOString()}|第一次给鱼手绘`;
+      recordFirst(this.pond, 'firstPaint');
       this.saveNow();
       dialog.close();
       this.renderPanel();
-      this.toast('这几笔留在鱼身上了');
+      this.toast(Pd.saved);
     };
-    const cancel = button('不画了', undefined, 'secondary');
+    const cancel = button(Pd.cancel, undefined, 'secondary');
     cancel.onclick = () => dialog.close();
     actions.append(save, cancel);
     cc.appendChild(actions);
-    cc.appendChild(el('p', 'note', '画的颜色和笔画会随 pond.json 一起带走。'));
+    cc.appendChild(el('p', 'note', Pd.note));
     dialog.replaceChildren(cc);
     draw();
-    this.openDialog(dialog);
-  }
-
-  private openDialog(dialog: HTMLDialogElement): void {
-    if (typeof dialog.showModal === 'function') {
-      try { dialog.showModal(); return; } catch { /* CEF sometimes refuses */ }
-    }
-    dialog.setAttribute('open', '');
-  }
-
-  private toast(message: string): void {
-    const node = document.getElementById('garden-toast');
-    if (!node) return;
-    node.textContent = message;
-    node.classList.add('on');
-    if (this.toastTimer) clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => node.classList.remove('on'), 3300);
+    openDialog(dialog);
   }
 }
+
+let lastHost: GardenHost | null = null;
+
+/** Rename a koi: the shared `#name-dialog` (also used by the site for the Paper name tag). */
+export function openNameDialog(initial: string, onSave: (name: string) => void): void {
+  const dialog = document.getElementById('name-dialog') as HTMLDialogElement;
+  const N = COPY.koi.garden.nameDialog;
+  const cc = el('div', 'cc');
+  cc.appendChild(el('p', 'k', N.kicker));
+  cc.appendChild(el('h2', undefined, N.title));
+  const row = el('div', 'row');
+  const input = el('input') as HTMLInputElement;
+  input.type = 'text';
+  input.maxLength = 12;
+  input.value = initial;
+  input.setAttribute('aria-label', N.title);
+  const rand = button(N.randomName, undefined, 'secondary');
+  rand.onclick = () => { input.value = randomName(); };
+  row.append(input, rand);
+  cc.appendChild(row);
+  const actions = el('div', 'actions');
+  const save = button(N.save, undefined, 'primary');
+  save.onclick = () => {
+    const name = input.value.trim().slice(0, 12);
+    if (!name) return;
+    onSave(name);
+    dialog.close();
+  };
+  const cancel = button(N.cancel, undefined, 'secondary');
+  cancel.onclick = () => dialog.close();
+  actions.append(save, cancel);
+  cc.appendChild(actions);
+  cc.appendChild(el('p', 'note', N.note));
+  dialog.replaceChildren(cc);
+  openDialog(dialog);
+}
+
+/** One toast for both rooms (`#garden-toast` lives outside the Garden shell). */
+export function gardenToast(message: string): void {
+  const node = document.getElementById('garden-toast');
+  if (!node) return;
+  node.textContent = message;
+  node.classList.add('on');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => node.classList.remove('on'), 3300);
+}
+
+let toastTimer = 0;
+
+/**
+ * Host factory for `setKoiHost()`. `pond` is the site's PondSave object (shared by reference); `hooks` carry
+ * the cues and the shared-state notifications back to the site.
+ */
+export function createGardenHost(pond: PondSave, hooks: GardenHooks): (env: KoiHostEnv) => KoiHost | null {
+  return (env: KoiHostEnv): KoiHost | null => {
+    if (lastHost && !lastHost.isDisposed) return lastHost;
+    lastHost = new GardenHost(env, pond, hooks);
+    return lastHost;
+  };
+}
+
+/** The site switched rooms: tell the living host so sound, labels and the cast follow. */
+export function gardenRoomChanged(room: 'paper' | 'garden'): void {
+  lastHost?.setRoomActive(room === 'garden');
+}
+
+/** The living host, for the draw transition (the site drops the new koi where the ink landed). */
+export function gardenHost(): GardenHost | null {
+  return lastHost;
+}
+
+export type { WeatherWord };

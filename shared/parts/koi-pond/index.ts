@@ -16,6 +16,9 @@
 //   · DOM 控件、localStorage、Wake Lock、PWA 留在站点层（见 sites/koi/attach.ts）。
 //
 // 坐标单位仍是米：短边 1.5（real）/ 0.8（paint/ink），池深 1.1。
+//
+// 两种形态（mode）：`paper` 是本文件自己的 three 渲染；`garden` 由站点层注册的 host（见 setKoiHost）
+// 借同一个画布、同一个 WebGL2 上下文来画。没有注册 host 时只有 paper，行为与引入 host 之前一致。
 import * as THREE from 'three';
 import type { Lod, PartEnv, PartInstance, PartV2, Rect, StageSize, WorldFrame } from '../../stage/contract';
 import { MAXR, makeShared } from '../../parts-library/koi/glsl.js';
@@ -33,7 +36,8 @@ type KoiStyle = 'ink' | 'paint' | 'real';
 type TouchMode = 'ripple' | 'feed' | 'call';
 type CameraMode = 'top' | 'angle' | 'orbit';
 type Floor = 'pebble' | 'sky' | 'dark';
-type Rain = 'dry' | 'drizzle' | 'rain';
+/** Paper 的天气词（沿用旧名 rain）：snow 只保留状态，渲染同 dry。 */
+type Rain = 'dry' | 'drizzle' | 'rain' | 'snow';
 type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 type Music = 'off' | 'still' | 'flow';
 
@@ -49,11 +53,48 @@ export interface KoiOptions {
   readonly seed?: number;
 }
 
+/** 房间形态。 */
+export type KoiRoom = 'paper' | 'garden';
+
+/** host 借用的东西：画布、上下文都由本零件的 three renderer 创建，host 只用不建。 */
+export interface KoiHostEnv {
+  canvas: HTMLCanvasElement;
+  gl: WebGL2RenderingContext;
+  threeRenderer: { resetState(): void };
+}
+
+/**
+ * Garden 宿主。host 不得 `getContext`、不得写 `canvas.width/height`、不得开 `requestAnimationFrame`、
+ * 不得 `loseContext`；时间只从 `render(t, dt, frame)` 来（世界时钟）。
+ */
+export interface KoiHost {
+  render(t: number, dt: number, frame: WorldFrame): void;
+  resize(w: number, h: number, dpr: number): void;
+  setLod(lod: Lod): void;
+  describe?(): Record<string, unknown>;
+  dispose(): void;
+}
+
+/** 工厂在第一次进 garden 时才调用；返回 null（或抛错）= 这次进不去，零件留在 paper。 */
+export type KoiHostFactory = (env: KoiHostEnv) => KoiHost | null;
+
+/** 对外的运行形态快照：站点层据此写 `body.dataset.room/lod/season/weather`。 */
+export interface KoiRuntimeState {
+  mode: KoiRoom;
+  lod: Lod;
+  season: Season;
+  /** 当前房间的词：paper 用 dry / drizzle / rain / snow，garden 用 sunny / cloudy / rain / snow。 */
+  weather: string;
+}
+
 const STYLES: readonly KoiStyle[] = ['ink', 'paint', 'real'];
 const MODES: readonly TouchMode[] = ['ripple', 'feed', 'call'];
 const CAMS: readonly CameraMode[] = ['top', 'angle', 'orbit'];
 const FLOORS: readonly Floor[] = ['pebble', 'sky', 'dark'];
-const RAINS: readonly Rain[] = ['dry', 'drizzle', 'rain'];
+const RAINS: readonly Rain[] = ['dry', 'drizzle', 'rain', 'snow'];
+/** 两房间共用的天气词：Paper 词表 dry / drizzle / rain / snow，Garden 词表 sunny / cloudy / rain / snow，snow 两边同义。 */
+type WeatherWord = Rain | 'sunny' | 'cloudy';
+const WEATHER_WORDS: readonly WeatherWord[] = ['dry', 'drizzle', 'rain', 'snow', 'sunny', 'cloudy'];
 const SEASONS: readonly Season[] = ['spring', 'summer', 'autumn', 'winter'];
 const MUSICS: readonly Music[] = ['off', 'still', 'flow'];
 const FPS_STEPS: readonly number[] = [60, 24, 16, 12, 8, 4, 2, 1, 0.5, 0.25];
@@ -62,23 +103,24 @@ const FPS_STEPS: readonly number[] = [60, 24, 16, 12, 8, 4, 2, 1, 0.5, 0.25];
 const FISH_HIGH = 11;
 const FISH_LOW = 7;
 
-/** 原件池塘底的三种配色（符号、名字、floor id、uSigma、uScatter）。 */
+/** 原件池塘底的三种配色（名字、floor id、uSigma、uScatter）。 */
 const FLOOR_DEF: Readonly<Record<Floor, {
-  symbol: string;
   label: string;
   id: number;
   sigma: readonly [number, number, number];
   scatter: readonly [number, number, number];
 }>> = {
-  pebble: { symbol: '石', label: 'Pebble', id: 0, sigma: [0.42, 0.24, 0.26], scatter: [0.006, 0.008, 0.008] },
-  sky: { symbol: '空', label: 'Sky', id: 1, sigma: [0.70, 0.17, 0.09], scatter: [0.004, 0.012, 0.020] },
-  dark: { symbol: '黒', label: 'Dark', id: 2, sigma: [0.55, 0.36, 0.36], scatter: [0.003, 0.004, 0.005] },
+  pebble: { label: 'Pebble', id: 0, sigma: [0.42, 0.24, 0.26], scatter: [0.006, 0.008, 0.008] },
+  sky: { label: 'Sky', id: 1, sigma: [0.70, 0.17, 0.09], scatter: [0.004, 0.012, 0.020] },
+  dark: { label: 'Dark', id: 2, sigma: [0.55, 0.36, 0.36], scatter: [0.003, 0.004, 0.005] },
 };
 
+// snow 在 Paper 里没有对应的着色器：雨量 0，但状态词保留 snow，好让两个房间的 dataset.weather 一致。
 const RAIN_DEF: Readonly<Record<Rain, { level: number; label: string }>> = {
   dry: { level: 0, label: 'Dry' },
   drizzle: { level: 0.3, label: 'Drizzle' },
   rain: { level: 0.9, label: 'Rain' },
+  snow: { level: 0, label: 'Snow' },
 };
 
 interface Ripple {
@@ -126,6 +168,47 @@ function next<T>(list: readonly T[], value: T): T {
   return list[(i + 1) % list.length] as T;
 }
 
+/** 共用天气词的校验；非法值返回 null。 */
+function weatherOf(word: string | null | undefined): WeatherWord | null {
+  return word && (WEATHER_WORDS as readonly string[]).includes(word) ? word as WeatherWord : null;
+}
+
+/** 共用词 → Paper 词：sunny / cloudy 是 Garden 词，Paper 没有，按 dry。 */
+function paperWeather(word: WeatherWord): Rain {
+  return word === 'sunny' || word === 'cloudy' ? 'dry' : word;
+}
+
+/** 共用词 → Garden 词：dry → sunny，drizzle → rain，其余同词。 */
+function gardenWeather(word: WeatherWord): string {
+  return word === 'dry' ? 'sunny' : word === 'drizzle' ? 'rain' : word;
+}
+
+// ── host 注册 ───────────────────────────────────────────────────────────────
+let hostFactory: KoiHostFactory | null = null;
+const koiState: KoiRuntimeState = { mode: 'paper', lod: 'high', season: 'spring', weather: 'dry' };
+
+/**
+ * 注册 Garden 宿主。站点层在 boot 时调用；零件在第一次收到 `room:garden` 时才调用工厂。
+ * 传 null 撤销注册（此后进 garden 的 cue 被忽略）。
+ */
+export function setKoiHost(factory: KoiHostFactory | null): void {
+  hostFactory = factory;
+}
+
+/** 最近一次对外形态快照（副本）。没有实例时返回注册表初值。 */
+export function getKoiState(): KoiRuntimeState {
+  return { ...koiState };
+}
+
+// 站点与零件若被打成两个模块实例，setKoiHost 到不了零件这边：兜底读 globalThis.__koiHost，或听 koi:host。
+if (typeof (globalThis as any).__koiHost === 'function') hostFactory = (globalThis as any).__koiHost;
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('koi:host', ((event: CustomEvent<{ factory?: unknown }>) => {
+    const factory = event.detail?.factory;
+    if (typeof factory === 'function') setKoiHost(factory as KoiHostFactory);
+  }) as EventListener);
+}
+
 /** 创建一个完整 koi 池。 */
 function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
   if (!env.canvas) throw new Error('koi-pond 需要 GL 画布');
@@ -155,19 +238,23 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
     }
   })();
 
+  // ?weather= 与 ?rain= 同义；?s= 与 ?seed= 同义。新名在前；非法值回退（不落到 opts）。
+  const urlWeather = weatherOf(Q.get('weather') ?? Q.get('rain') ?? opts.rain ?? null) ?? 'dry';
   const S: KoiState = {
     style: pick(STYLES, Q.get('style') ?? opts.style ?? null, 'ink'),
     mode: pick(MODES, Q.get('mode') ?? opts.mode ?? null, 'ripple'),
     cam: pick(CAMS, Q.get('cam') ?? opts.cam ?? null, 'top'),
     floor: pick(FLOORS, Q.get('floor') ?? opts.floor ?? null, 'pebble'),
-    rain: pick(RAINS, Q.get('rain') ?? opts.rain ?? null, 'dry'),
+    rain: paperWeather(urlWeather),
     season: pick(SEASONS, Q.get('season') ?? opts.season ?? null, seasonNow() as Season),
     music: pick(MUSICS, Q.get('music') ?? opts.music ?? null, 'off'),
     fps: Q.has('fps') ? num('fps', 8) : 8,
     still: Q.has('still') && Q.get('still') !== '0',
     motion: Q.has('motion') && Q.get('motion') !== '0',
   };
-  const SEED = Q.has('seed') ? num('seed', opts.seed ?? env.seed) : (opts.seed ?? env.seed);
+  /** 最近一次生效的天气词（两房间共用词表），garden 形态下按它取 Garden 词。 */
+  let weather: WeatherWord = urlWeather;
+  const SEED = Q.has('s') || Q.has('seed') ? num(Q.has('s') ? 's' : 'seed', opts.seed ?? env.seed) : (opts.seed ?? env.seed);
   const rng = mulberry32(SEED);
 
   let w = Math.max(1, env.width);
@@ -180,6 +267,9 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
   let time = 0;
   let inkDt = 0;
   let frames = 0;
+  /** 当前形态与 host。host 在第一次进 garden 时才建，切回 paper 不释放。 */
+  let room: KoiRoom = 'paper';
+  let host: KoiHost | null = null;
 
   // ── renderer ──────────────────────────────────────────────────────────────
   const renderer = new THREE.WebGLRenderer({
@@ -418,6 +508,66 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
     rig.setStyle(nextStyle);
     resize();
     dirty = true;
+  }
+
+  // ── host 形态 ────────────────────────────────────────────────────────────
+  function syncState(): void {
+    koiState.mode = room;
+    koiState.lod = lod;
+    koiState.season = S.season;
+    koiState.weather = room === 'garden' ? gardenWeather(weather) : S.rain;
+  }
+
+  /** 懒建 host：只有注册了工厂、且真的要进 garden 时才调用。工厂抛错或返回 null 都算这次进不去。 */
+  function hostOf(): KoiHost | null {
+    if (!host && hostFactory) {
+      try {
+        // WebGL2 已在 create 开头校验过
+        host = hostFactory({ canvas: env.canvas, gl: renderer.getContext() as WebGL2RenderingContext, threeRenderer: renderer });
+      } catch {
+        host = null;
+      }
+    }
+    return host;
+  }
+
+  // 画布像素尺寸在本零件两种形态下都由自己的 three renderer 定（stage 只定 CSS 矩形，见 stage.ts 的 glCanvas.style），
+  // host 不许写；像素比沿用 paper 侧 sizeTargets() 设的那个值。
+  function gardenResize(): void {
+    renderer.setSize(w, h, false);
+    if (host) host.resize(w, h, dpr);
+  }
+
+  // 把上下文交给 host 之前先归零：three 的缓存状态全部作废重置（BLEND / DEPTH / STENCIL / SCISSOR 全关、
+  // mask 复位、program 解绑、绑定它自己的空 VAO、viewport 回画布尺寸），host 拿到的是一个确定的 GL 状态。
+  // 回 paper 时再调一次，把 host 改过的状态清回去；另外解掉 moyu 留在各纹理单元上的绑定（gl.js 用到 0–5 号）
+  // 并还原像素存储开关。
+  function resetGl(): void {
+    const gl = renderer.getContext();
+    renderer.resetState();
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    for (let unit = 0; unit < 6; unit += 1) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  function setRoom(nextRoom: KoiRoom): void {
+    if (nextRoom === room) return;
+    if (nextRoom === 'garden') {
+      if (!hostOf()) return;
+      room = 'garden';
+      resetGl();
+      gardenResize();
+      host!.setLod(lod);
+    } else {
+      room = 'paper';
+      resetGl();
+      resize();
+      dirty = true;
+    }
+    syncState();
   }
 
   // ── 输入 ────────────────────────────────────────────────────────────────
@@ -672,7 +822,7 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
       style: S.style, mode: S.mode, cam: S.cam, floor: S.floor, rain: S.rain, season: S.season, music: audio.music,
       fish: fish.length, time, frames, size: { w, h, dpr, lod },
       volume: { ...view.rect }, orbit: { el: rig.el, az: rig.az },
-      sound: audio.on, motion: motion.enabled,
+      sound: audio.on, motion: motion.enabled, room, host: !!host,
     };
   }
 
@@ -687,11 +837,18 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
   fishSchool.arrange(view.hx, view.hy);
   for (let i = 0; i < num('t', 0) * 30; i += 1) simulate(1 / 30);
   ready = true;
+  syncState();
 
   return {
     update(frame: WorldFrame): void {
       if (disposed) return;
       frames += 1;
+      // garden：纸面的模拟与指针都不跑，帧在 draw() 里交给 host；只记住指针状态，回纸面时不错判一次按下。
+      if (room === 'garden') {
+        lastPointer = { x: frame.pointer.x, y: frame.pointer.y, down: frame.pointer.down };
+        wasDown = frame.pointer.down;
+        return;
+      }
       const dt = clamp(Number.isFinite(frame.dt) ? frame.dt : 0, 0, 0.1);
       if (dt > 0 && !(S.still && painted())) simulate(dt);
       rig.step(dt, fingers.size > 0);
@@ -719,8 +876,13 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
       wasDown = down;
     },
 
-    draw(): void {
+    draw(frame: WorldFrame): void {
       if (disposed) return;
+      // garden：host 画完，stage 紧接着把 #gl 合成到纸面；three 这一侧一帧都不跑。
+      if (room === 'garden' && host) {
+        host.render(frame.t, clamp(Number.isFinite(frame.dt) ? frame.dt : 0, 0, 0.1), frame);
+        return;
+      }
       if (!ready) {
         resize();
         ready = true;
@@ -738,19 +900,26 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
       w = Math.max(1, size.w);
       h = Math.max(1, size.h);
       dpr = Math.max(1, size.dpr);
-      resize();
+      if (room === 'garden') gardenResize(); else resize();
     },
 
     setLod(nextLod: Lod): void {
       if (nextLod === lod) return;
       lod = nextLod;
       fishSchool.setCount(nextLod === 'low' ? FISH_LOW : FISH_HIGH);
-      resize();
+      syncState();
+      // host 记住档位（哪怕还没建，进 garden 时会补发）；纸面的 target 重建等回纸面再做。
+      if (host) host.setLod(lod);
+      if (room === 'paper') resize();
     },
 
     cue(verb: string): void {
       if (disposed) return;
       const [head, arg] = verb.split(':');
+      if (head === 'room') {
+        if (arg === 'paper' || arg === 'garden') setRoom(arg);
+        return;
+      }
       if (head === 'style' || head === 'look') {
         const nextStyle = arg && (STYLES as readonly string[]).includes(arg) ? arg as KoiStyle : next(STYLES, S.style);
         setStyle(nextStyle);
@@ -770,8 +939,11 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
         return;
       }
       if (head === 'rain' || head === 'weather') {
-        S.rain = arg && (RAINS as readonly string[]).includes(arg) ? arg as Rain : next(RAINS, S.rain);
+        // 两个头同义，收两房间共用的词；缺省或非法时循环到 Paper 词表（dry → drizzle → rain → snow）的下一个。
+        weather = weatherOf(arg) ?? next(RAINS, S.rain);
+        S.rain = paperWeather(weather);
         setRain();
+        syncState();
         return;
       }
       if (head === 'season') {
@@ -783,6 +955,7 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
         surfaceEcology.rebuild(S.season);
         surfaceEcology.layout(view.hx, view.hy, halfShort() / 1.5);
         dirty = true;
+        syncState();
         return;
       }
       if (head === 'music') {
@@ -846,6 +1019,11 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
       for (const [name, fn] of motionHandlers) globalThis.removeEventListener(name, fn as any, true);
       motionHandlers.length = 0;
       if (audio.on) void audio.toggle().catch(() => { /* 已经关闭 */ });
+      // host 先于 three 释放：host 只删自己的 program / texture / buffer，上下文由 three 一起收走。
+      try { host?.dispose(); } catch { /* host 的清理失败不该拦住后面的释放 */ }
+      host = null;
+      room = 'paper';
+      koiState.mode = 'paper';
       bottomRT?.dispose(); fishRT?.dispose(); sceneRT?.dispose();
       shadowRT?.dispose(); pigRT?.dispose(); causticRT?.dispose();
       bottomRT = fishRT = sceneRT = shadowRT = pigRT = causticRT = null;

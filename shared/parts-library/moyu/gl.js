@@ -491,9 +491,17 @@ void main(){
   // The authoritative painting is 4K, but every annotation lives in the
   // 2560×1440 design space of POND_MAP. Coordinates below are design pixels, so a sharper
   // bed image only changes the texture, never where the lotus, rocks or koi sit.
-  function createGL(canvas, bedImage, sprites, onLost, floatMask, design) {
-    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'default' });
+  // opts.gl: an existing WebGL2 context for `canvas`, created and owned by the caller (the pond is then one of two
+  // renderers sharing it). Such a renderer never sizes or replaces the canvas, never falls back to 2D and never
+  // loses the context; the caller's context attributes apply (the final pass writes opaque pixels with blending
+  // off, so alpha / premultipliedAlpha need no adjustment).
+  function createGL(canvas, bedImage, sprites, onLost, floatMask, design, opts) {
+    const external = !!(opts && opts.gl);
+    const gl = external ? opts.gl : canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'default' });
     if (!gl) return null;
+    // Sprites are uploaded premultiplied. Owned contexts set the pixel-store once (below); on a shared context the
+    // other renderer may flip it between our uploads, so it is re-asserted at every upload.
+    const premultipliedUpload = () => { if (external) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); };
     const resources = { Shader: new Set(), Program: new Set(), Texture: new Set(), Framebuffer: new Set(), Buffer: new Set(), VertexArray: new Set() };
     let lost = false, disposed = false, checkFrame = true, clearState = () => {};
     function track(kind, resource) {
@@ -589,6 +597,7 @@ void main(){
       const textures = [];
       const upload=source=>{
         const tex=track('Texture',gl.createTexture());textures.push(tex);gl.bindTexture(gl.TEXTURE_2D,tex);
+        premultipliedUpload();
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,fitTexture(source));gl.generateMipmap(gl.TEXTURE_2D);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
@@ -618,9 +627,11 @@ void main(){
       if(state.scene&&state.shadow&&state.cloud&&state.caustic&&state.surface&&state.w===w&&state.h===h&&state.dpr===dpr&&state.quality===quality&&state.displayMode===displayMode)return;
       Object.assign(state, { w, h, dpr, quality, displayMode });
       const px = w * h * dpr * dpr, cap = quality === 'eco' ? 1.6e6 : 3.6e6, k = px > cap ? Math.sqrt(cap / px) : 1;
-      canvas.width = Math.max(1, Math.round(w * dpr * k)); canvas.height = Math.max(1, Math.round(h * dpr * k));
+      const pw = Math.max(1, Math.round(w * dpr * k)), ph = Math.max(1, Math.round(h * dpr * k));
+      // An owned renderer sizes its canvas to the pixel budget; an external one leaves the canvas to its owner.
+      if (!external) { canvas.width = pw; canvas.height = ph; }
       freeTarget(state.scene); freeTarget(state.shadow); freeTarget(state.caustic); freeTarget(state.surface); freeTarget(state.cloud); state.sim.forEach(freeTarget);
-      state.scene = target(canvas.width, canvas.height, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
+      state.scene = target(pw, ph, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
       // Shadows at half resolution keep a fish's outline (a smaller target averaged thin bodies away to nothing);
       // mipmaps let the bed blur them where the light is soft.
       const sd = quality === 'eco' ? 3 : 2;
@@ -649,6 +660,7 @@ void main(){
       if (disposed || lost || i >= MAX_FISH) return;
       const [x, y] = cellOrigin(i);
       gl.bindTexture(gl.TEXTURE_2D, atlas);
+      premultipliedUpload();
       gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, sprite);
       atlasDirty = true;
     }
@@ -855,10 +867,13 @@ void main(){
       },
       // Koi body strip along the posed spine; pose from PondCore.fishPose, k scales about (cx, cy) for depth.
       // light: { widths: body half-width / strip half-height per spine point, metal, gloss } for relighting.
+      // Geometry is fixed at BODY.half for every koi, native or hand-drawn (v3 contract): the drawing is mapped onto
+      // the full cell and `light.widths[i]` alone says where the lit body ends, so a thin drawing is lit as a thin
+      // body without changing the strip. No `ribbons` input here.
       fish(layer, cell, pose, s, cx, cy, k, color = WHITE, fog, dx = 0, dy = 0, light) {
         if (disposed || lost || cell >= MAX_FISH) return;
-        const b = batches[layer], n = BODY.segments, [ox, oy] = cellOrigin(cell), hh = BODY.half * s * k;
-        const v0 = oy / ATLAS, v1 = (oy + CELL_H) / ATLAS, u0 = ox / ATLAS, du = CELL_W / ATLAS;
+        const b = batches[layer], n = BODY.segments, [ox, oy] = cellOrigin(cell);
+        const v0 = oy / ATLAS, v1 = (oy + CELL_H) / ATLAS, u0 = ox / ATLAS, du = CELL_W / ATLAS, hw = BODY.half * s * k;
         b.ensure((n + 3) * 2, (n + 2) * 6);
         const first = b.nv;
         for (let j = -1; j <= n + 1; j++) {
@@ -869,7 +884,7 @@ void main(){
           const lx = j === -1 ? 36 : j === n + 1 ? -60 : BODY.nose - i * SEG_UNITS, u = u0 + (lx - BODY.left) / BODY.width * du;
           const X = cx + (px - cx) * k + dx, Y = cy + (py - cy) * k + dy;
           const wn = light && j >= 0 && j <= n ? light.widths[i] : 0, m = light ? light.metal : 0, gs = light ? light.gloss : 0;
-          b.vert(X - nx * hh, Y - ny * hh, u, v0, color, fog, -1, wn, m, gs); b.vert(X + nx * hh, Y + ny * hh, u, v1, color, fog, 1, wn, m, gs);
+          b.vert(X - nx * hw, Y - ny * hw, u, v0, color, fog, -1, wn, m, gs); b.vert(X + nx * hw, Y + ny * hw, u, v1, color, fog, 1, wn, m, gs);
         }
         for (let j = 0; j < n + 2; j++) { const a = first + j * 2; b.ix.set([a, a + 1, a + 2, a + 1, a + 3, a + 2], b.ni); b.ni += 6; }
       }
@@ -878,9 +893,9 @@ void main(){
     } catch (error) { dispose(); throw error; }
   }
 
-  // Draw a koi sprite along a posed spine with Canvas 2D, one slice per segment.
+  // Draw a koi sprite along a posed spine with Canvas 2D, one slice per segment. Strip half-height is BODY.half (v3).
   function drawStrip2D(ctx, img, pose, s, cx, cy, k, joinedTail = false) {
-    const n = BODY.segments, tailJoint = joinedTail ? 11 : n, hh = BODY.half * s * k, ppu = img.width / BODY.width;
+    const n = BODY.segments, tailJoint = joinedTail ? 11 : n, ppu = img.width / BODY.width, hh = BODY.half * s * k;
     for (let i = 0; i < tailJoint; i++) {
       const ax = cx + (pose[i * 4] - cx) * k, ay = cy + (pose[i * 4 + 1] - cy) * k, bx = cx + (pose[i * 4 + 4] - cx) * k, by = cy + (pose[i * 4 + 5] - cy) * k;
       const len = Math.hypot(bx - ax, by - ay), sx = (BODY.nose - (i + 1) * SEG_UNITS - BODY.left) * ppu, head = i === 0 ? 2 : 0;
@@ -990,8 +1005,11 @@ void main(){
   // Returns the renderer and the canvas it drew on (a fresh one if WebGL grabbed the original and then failed).
   // design is the painting's annotation space (POND_MAP.width×height); it defaults to the bed's own
   // pixel size, so a bed already drawn at design resolution behaves exactly as before.
-  function createRenderer(canvas, bedImage, sprites, onLost, floatMask, design, force2D = false) {
-    if (!force2D) try { const r = createGL(canvas, bedImage, sprites, onLost, floatMask, design); if (r) return Object.assign(r, { canvas }); } catch (e) { console.warn('WebGL2 pond unavailable, using 2D', e); }
+  // opts.gl: use that existing WebGL2RenderingContext instead of getting one from the canvas (see createGL).
+  // It may also be passed in place of force2D.
+  function createRenderer(canvas, bedImage, sprites, onLost, floatMask, design, force2D = false, opts = {}) {
+    if (force2D && typeof force2D === 'object') { opts = force2D; force2D = false; }
+    if (!force2D) try { const r = createGL(canvas, bedImage, sprites, onLost, floatMask, design, opts); if (r) return Object.assign(r, { canvas }); } catch (e) { if (opts.gl) throw e; console.warn('WebGL2 pond unavailable, using 2D', e); }
     let target = canvas, r = create2D(target, bedImage, sprites, design, floatMask);
     if (!r) { target = canvas.cloneNode(); canvas.replaceWith(target); r = create2D(target, bedImage, sprites, design, floatMask); }
     return r && Object.assign(r, { canvas: target });
