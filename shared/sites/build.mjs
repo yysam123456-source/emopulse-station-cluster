@@ -145,8 +145,8 @@ export const STATIONS = Object.freeze({
   },
   koi: {
     slug: 'koi',
-    title: COPY.koiPond.h1,
-    lead: COPY.koiPond.hook,
+    title: COPY.koi.paper.h1,
+    lead: COPY.koi.paper.hook,
     status: 'live',
     cta: null,
     attach: 'sites/koi/attach.ts',
@@ -686,7 +686,7 @@ export async function buildSite(options) {
     .replace('__SITE_META__', () => meta)
     .replace('__SITE_STYLE__', () => (station.slug === 'koi' ? STYLE + KOI_CSS : STYLE))
     .replace('__SITE_GL__', () => (hasGl ? GL_CANVAS : ''))
-  .replace('__SITE_H1__', () => escapeHtml(COPY[station.slug === 'koi' ? 'koiPond' : station.slug].h1))
+  .replace('__SITE_H1__', () => escapeHtml((station.slug === 'koi' ? COPY.koi.paper : COPY[station.slug]).h1))
     .replace('__SITE_LEAD__', () => escapeHtml(station.lead))
     // ⚠️ 必须 replaceAll：模板里 `__SITE_MENU_TITLE__` 出现两次（aria-label 与可见标题），
     //   `String.replace` 只换第一处 → 可见标题直接显示占位符（截图抓到过）。
@@ -718,7 +718,7 @@ export async function buildSite(options) {
     .replace('__SEAL_TEXT__', () => escapeHtml(COPY.license.sealText))
     .replace('__AGAIN_LABEL__', () => escapeHtml(COPY.license.againLabel))
     .replace('__FOLD_LABEL__', () => escapeHtml(COPY.license.foldLabel))
-    .replace('__KOI_KEEP__', () => escapeHtml(COPY.koiPond.keepLabel))
+    .replace('__KOI_KEEP__', () => escapeHtml(COPY.koi.paper.keepLabel))
     .replace('__STILL_COPY__', () => escapeHtml(COPY.still.copyLine))
     .replace('__SITE_BOOT__', () => script);
 

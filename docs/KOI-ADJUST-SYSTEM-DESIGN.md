@@ -27,7 +27,7 @@
 
 | 项 | 决定 |
 |---|---|
-| 结构 | `COPY.koi = { paper:{...}, garden:{...}, cast:{...}, album:{...}, draw:{...}, terms:{...}, firsts:{...} }`；`COPY.koiPond` 旧 6 键迁入 `paper.*` 后删除 |
+| 结构 | `COPY.koi = { paper:{...}, garden:{...}, cast:{...}, album:{...}, draw:{...}, terms:{...}, firsts:{...} }`；`COPY.koiPond` 旧 6 键迁入 `paper.*` 后删除（2026-12-02 已删） |
 | 命名 | `<区>.<元素或用途>[.<状态>]`，小写 camelCase；占位 `{name}`；插值用 `fmt('garden.toast.released', {name})`；复数另立键，不做单复数逻辑 |
 | 术语表 | Koi（原生）· Drawn koi（手绘）· Paper · Garden · One Cast · Keep · Release · Draw a koi · Album · Firsts · Spring/Summer/Autumn/Winter · Dry/Drizzle/Rain（Paper）Sunny/Cloudy/Rain/Snow（Garden）；默认鱼名 `Grainbud`（「小满」节气英译，可改） |
 | 存档内文字 | Firsts 只存 `key → ISO 日期`，展示时 `fmt(COPY.koi.firsts.<key>, {date})`；v1 的 `日期|中文` 迁移时只留日期 |

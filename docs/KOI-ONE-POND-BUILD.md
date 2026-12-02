@@ -118,4 +118,4 @@ Album 页底部的 credit 文案是 `Artwork / simulation: MoYu (YYTT20261026), 
 - LOD「粒子减半 / 同屏 30 尾」未实现：默认 24 尾、上限 60，`setLod` 只传到 host 与 `body.dataset.lod`。
 - 投喂手绘鱼出墨色粒子（T16）未做。
 - 测试基建口径变更：`tests/lib/with-prelude.mjs` 的 `data-gl-webgl2-all` 现在是「拿到过上下文且未被 lose 的 canvas 数」，累计成功次数另记在 `webgl2Calls`；旧口径与「all=1 且 lose=1」天然互斥。这是测试口径，不是产品代码。
-- `COPY.koiPond` 过渡别名**仍在**（`build.mjs` 三处、`tests/site-dom.mjs` 的 `copyKey`、`tests/koi-copy.mjs` 的 ④ 都还按旧名取）。删它要先改这三处，未在本轮做。
+- `COPY.koiPond` 过渡别名已于 2026-12-02 删除（`build.mjs` 四处、`tests/site-dom.mjs` 的 `copyOf()`、`tests/koi-copy.mjs` 的 ④ 一并改到 `COPY.koi.paper`）。保留这条只为说明：`COPY.koi` 顶层没有 `h1` / `hook`，首屏三层在 `.paper` 里。

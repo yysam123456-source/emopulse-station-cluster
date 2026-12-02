@@ -7,7 +7,7 @@
 //   [c] `COPY.koi` 的字符串值全 ASCII。
 //   [d] docs/COPY-SITES.md §8 的 koi 逐键表与 copy.mjs 的 `COPY.koi`：键集双向相等、键值逐字相等；
 //       deliverables/koi-2026-12-01/copy-keys.md 主表行数 = 叶子键数（文件不在时跳过，不算失败）。
-//   [④] 代码里写死的键必须存在：`COPY.koi.<路径>`、`COPY.koiPond.<路径>`、`fmt('<路径>'`。
+//   [④] 代码里写死的键必须存在：`COPY.koi.<路径>`、`fmt('<路径>'`。
 // 只报数、不断言：[a] 产物（dist/koi/index.html）解码 `\uXXXX` 与数字实体后的 CJK 总数，含 legal comment，
 //   按来源分组（koi / moyu / 公共底座 / 其它）。moyu 的中文上屏串是否被原样透传做不到静态判定，交给 T23 运行时门。
 //   另有 6 条计数器自检（含 `"\u4e2d"` 的样例必须被判红），是硬断言。
@@ -518,7 +518,6 @@ note(`[b] 字符串字面量 CJK 合计 = ${literalTotal}（sites/koi 白名单 
       // 解得到就行：字符串 / null（paper.cta）/ 分区对象（如 `const D = COPY.koi.draw` 再 `D.title`）都算合法引用。
       if (!resolvePath(COPY.koi, prefix ? `${prefix}.${dotted}` : dotted).ok) bad.push(`${rel(file)}:${where} ${id}`);
     };
-    for (const m of code.matchAll(/COPY\.koiPond((?:\.[A-Za-z_$][\w$]*)+)/g)) test('paper', m[1].slice(1), m[0]);
     for (const m of code.matchAll(/COPY\.koi((?:\.[A-Za-z_$][\w$]*)+)/g)) test('', m[1].slice(1), m[0]);
     for (const lit of literals) {
       if (lit.kind === 'string' && KEY_LIKE.test(lit.text) && /\bfmt\(\s*$/.test(lit.prefix)) test('', lit.text, `${lit.line} fmt('${lit.text}')`);

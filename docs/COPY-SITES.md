@@ -51,7 +51,7 @@
 | hook | `Watch the fish. That is all.` | 6 |
 | 主按钮 | **无** | 0 |
 
-> **2026-11-19 A1 裁决**：这一站是连续场，读位置不读「决定」；`cta = null`（代码里是 `COPY.koi.paper.cta`，过渡期也可写 `COPY.koiPond.cta`）。旧文档里的 `Watch` 按钮**不实现**——一个不改变任何东西的按钮会把「看鱼」降级成「任务」。
+> **2026-11-19 A1 裁决**：这一站是连续场，读位置不读「决定」；`cta = null`（代码里是 `COPY.koi.paper.cta`）。旧文档里的 `Watch` 按钮**不实现**——一个不改变任何东西的按钮会把「看鱼」降级成「任务」。
 | 主按钮 | `Watch` | 1 |
 
 **首屏除此之外一个字都没有。** 没有副标题、没有页脚、没有版本号、没有"向下滚动"、没有第二个按钮、没有跨站链接。
@@ -476,7 +476,7 @@ export const ENTRY = {
 
 > 本节的键集与 `COPY.koi` 的叶子键集必须双向相等；本节之外（§1–§7、§9）出现 `/koi` 文字只是引用，不算键。
 >
-> **过渡别名（2026-12-01 更正）**：`COPY.koiPond` 仍然存在，等于 `COPY.koi.paper`。上一版写「B 包迁完后删除」，**B 包已完成而别名未删**——原因是有三处仍按旧名取：`shared/sites/build.mjs`（`title` / `lead` / `__SITE_H1__` / `__KOI_KEEP__` 四处）、`tests/site-dom.mjs` 的 `copyKey()`、`tests/koi-copy.mjs` 的断言 ④（专门校验 `COPY.koiPond.*` 的键存在）。删别名要连同这三处一起改，属独立清理项，未在本轮做。
+> **过渡别名已删除（2026-12-02）**：`COPY.koiPond` 不再存在。此前它是 `COPY.koi.paper` 的同一对象引用，只为三处旧引用保留；现在四处取键都已改成 `COPY.koi.paper.*`：`shared/sites/build.mjs`（`title` / `lead` / `__SITE_H1__` / `__KOI_KEEP__`）、`tests/site-dom.mjs`（`copyOf()` 取 `COPY.koi.paper`）、`tests/koi-copy.mjs` 的断言 ④（只扫 `COPY.koi.*`）。同一个对象的第二个名字不会同步出问题，但它会让读者以为 `COPY.koi` 顶层也有 `h1`。
 
 ### 8.1 `paper` · Paper 房间
 

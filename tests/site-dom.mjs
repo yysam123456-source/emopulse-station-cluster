@@ -35,8 +35,9 @@ function check(ok, msg) {
   if (!ok) failures.push(msg);
 }
 
-/** 站 slug → copy.mjs 的 key（`koi` 在文档里叫 `koiPond`）。 */
-const copyKey = (slug) => (slug === 'koi' ? 'koiPond' : slug);
+/** 站 slug → copy.mjs 里带首屏三层的对象。`/koi` 的首屏键在 `COPY.koi.paper` 里，
+ *  `COPY.koi` 顶层只有 paper/garden/cast/album/draw/terms/firsts 七个分区（没有 h1/hook）。 */
+const copyOf = (slug) => (slug === 'koi' ? COPY.koi.paper : COPY[slug]);
 
 const { browser, close } = await launch({ headless: true });
 const rows = [];
@@ -48,7 +49,7 @@ try {
       continue;
     }
     const station = STATIONS[slug];
-    const copy = COPY[copyKey(slug)];
+    const copy = copyOf(slug);
     const session = await openFile(browser, file, { width: 1280, height: 720, dpr: 2 });
     try {
       await waitForPreview(session.page, { frames: 8, timeoutMs: 240000 });

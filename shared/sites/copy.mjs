@@ -408,9 +408,8 @@ export const COPY = Object.freeze({
     ],
   },
   koi: KOI,
-  /** 过渡别名：`koiPond === koi.paper`。build.mjs / attach.ts / site-dom 还按旧名取
-   *  `h1` / `hook` / `cta` / `keepLabel` / `saveNote`；B 包迁完后删除这一行与那几处引用。 */
-  koiPond: KOI.paper,
+  // `koiPond` 别名已于 2026-12-02 删除：首屏三层的键只在 `COPY.koi.paper` 里，
+  // 取法一律写 `COPY.koi.paper.h1` / `.hook` / `.keepLabel`。
   /** 启动遮罩与失败提示；只在状态真的需要时出现。 */
   boot: {
     preparing: 'Preparing the world…',

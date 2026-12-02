@@ -96,9 +96,15 @@ for (const slug of Object.keys(STATIONS)) {
   {
     const { COPY: C, UI } = await import('../shared/sites/copy.mjs');
     const allowed = new Set();
-    for (const entry of Object.values(C)) {
-      for (const v of Object.values(entry)) if (typeof v === 'string' && v) allowed.add(v);
-    }
+    // 收集 `COPY` 里**所有层级的字符串叶子**。以前这里只遍历一层，
+    // 于是 `/koi` 的 `paper.h1 / .hook / .keepLabel` 能进白名单，全靠 `COPY.koiPond`
+    // 恰好是 `COPY.koi.paper` 的一层引用；别名一删，三句就被判成"手写文案"。
+    // 递归是这里本来就该有的语义：白名单问的是"这段字在不在文案表里"，不是"它在第几层"。
+    const collect = (node) => {
+      if (typeof node === 'string') { if (node) allowed.add(node); return; }
+      if (node && typeof node === 'object') for (const v of Object.values(node)) collect(v);
+    };
+    for (const entry of Object.values(C)) collect(entry);
     for (const v of [UI.menuTitle, UI.creditsValue, UI.privacy]) if (v) allowed.add(v);
     for (const item of UI.items) { allowed.add(item.label); if (item.value) allowed.add(item.value); }
     const body = markup.replace(/^[\s\S]*?<body[^>]*>/i, '');
@@ -126,18 +132,23 @@ for (const slug of Object.keys(STATIONS)) {
   const docPath = path.join(REPO_ROOT, 'docs', 'COPY-SITES.md');
   const doc = readFileSync(docPath, 'utf8');
   const { COPY } = await import('../shared/sites/copy.mjs');
-  for (const [key, entry] of Object.entries(COPY)) {
-    // ★ 必须遍历**每一个**字符串字段，不能只挑 h1/hook：
-    //   上一版只查这两个，于是 cardTitle / declaration / serialLabel / sealSub / saveLabel
-    //   全都没被这条门看过 —— 门是绿的，但"文档是唯一来源"其实只管着两个字段。
-    for (const [field, value] of Object.entries(entry)) {
-      if (typeof value !== 'string' || value.length === 0) continue;
+  // ★ 必须**递归**走到每个字符串叶子，不能只遍历一层。
+  //   一层写法下 `/koi` 的 `paper/garden/cast/album/draw/terms/firsts` 全是对象，
+  //   整棵 koi 文案树从来没被这条门看过；133 → 127 那 6 条就是 `COPY.koiPond` 消失后露出的底。
+  const each = (key, node) => {
+    if (typeof node === 'string') {
+      if (node.length === 0) return;
       check(
-        doc.includes(value),
-        `copy.mjs ${key}.${field} = ${JSON.stringify(value)} 在 COPY-SITES.md 里找不到 —— 代码里的文案不能自己编，必须先改文档`,
+        doc.includes(node),
+        `copy.mjs ${key} = ${JSON.stringify(node)} 在 COPY-SITES.md 里找不到 —— 代码里的文案不能自己编，必须先改文档`,
       );
+      return;
     }
-  }
+    if (node && typeof node === 'object') {
+      for (const [field, value] of Object.entries(node)) each(`${key}.${field}`, value);
+    }
+  };
+  for (const [key, entry] of Object.entries(COPY)) each(key, entry);
 }
 
 // ── 带走物比例必须与屏上纸同比例 ──
