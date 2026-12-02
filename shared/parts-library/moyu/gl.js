@@ -850,7 +850,10 @@ void main(){
       // A small grid lets leaf rims curl and stalks bend without moving the root.
       plant(layer, def, x, y, angle, sx, sy, bend, leaf, unit, color = WHITE, fog) {
         if (disposed || lost) return;
-        const b = batches[layer], cols = 8, rows = 6, n = b.nv;
+        // 叶子用更细的网格：8×6 时大荷叶的卷边会露出折线，12×8 才跟得上叶缘的波浪。
+        // 叶子按水面坡度逐顶点位移，网格太稀时叶缘会被切成折线（20×14 时有十来处硬角），
+    // 所以叶类用 32×24，花和茎仍是 8×6。
+    const b = batches[layer], cols = leaf ? 32 : 8, rows = leaf ? 24 : 6, n = b.nv;
         const w = def.w / def.ppu * sx, h = def.h / def.ppu * sy, ca = Math.cos(angle), sa = Math.sin(angle);
         b.ensure((cols + 1) * (rows + 1), cols * rows * 6);
         for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {

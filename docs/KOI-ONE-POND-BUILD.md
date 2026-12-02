@@ -180,3 +180,50 @@ Album 页底部的 credit 文案是 `Artwork / simulation: MoYu (YYTT20261026), 
 
 **本轮门禁**：`tsc` 0 错；`koi-copy 28/28`、`koi-save-v2 74/74`、`koi-draw 46/46`、`koi-loop 59/59`、`koi-runtime-copy 23/23`；`site-build PASS 405/405`（键数减 8）、`site-dom 91/91`、`site-visual 49/49`（koi `ready high 55.8`，同机另有 Edge 占用）；koi 构建体积 **4,533,778 B**。
 
+## 8. 2026-12-02 第三轮：青蛙缩一半 + 荷叶细化
+
+**① 青蛙太大**
+
+`Frog.size` 从 `2.15 + rnd()*.3` 收到 **`1.08 + rnd()*.16`**，屏幕上回到约 33 px；跳跃高度同步收到 `clamp(d*.20, 16, 68) * scale`，不再显得「一只青蛙占半张叶」。
+
+**② 荷叶粗糙：先修根因，再谈画法**
+
+前三轮改的 `lotusLeafSprite()` 其实一次都没进画面。`sites/koi/garden.ts` 装配 sprite 时是这样写的：
+
+```ts
+this.sprites = ART.miscSprites(false);
+if (lotus) Object.assign(this.sprites, ART.originalLotusSprites(lotus));
+```
+
+`originalLotusSprites()` 从上游那张 192×160 的裁图上重绘叶子，`Object.assign` 把 `miscSprites()` 里的程序化荷叶整块覆盖掉。所以画面里一直是「192 px 圆盘 + 一圈水彩笔触」，改多少遍细节都看不见。
+
+改成只取花与苞：
+
+```ts
+if (lotus) for (const [key, sprite] of Object.entries(ART.originalLotusSprites(lotus))) {
+  if (!/Leaf$/.test(key)) this.sprites[key] = sprite;
+}
+```
+
+叶子的水彩笔触由程序化版自己交代，花保持上游手感。
+
+**③ 程序化荷叶重画**
+
+- 叶缘：168 段三谐波波浪（`sin5*.030 + sin11*.020 + sin23*.010`）再叠一个偏心低频项，右侧留舌尖状缺刻。
+- 叶脉：30 条细密主脉（暗脉 1.5 px，`alpha .38`）+ 脉侧 4.6 px 蜡质反光带（`alpha .10`）+ 沿脉交错的二级短脉。**教训**：主脉画到 4 px、21 条时是「西瓜纹」，二级脉每点两侧都画是「锯齿链」，都不如细密 + 稀疏。
+- 褶皱：16 道宽 9–17 px 的辐射明暗，`globalCompositeOperation = 'soft-light'`，收在 0.9R——细叶脉缩到 120 px 只剩一条灰线，宽明暗才会被读成「叶面有起伏」。画到叶缘会和波浪叠出尖齿。
+- 叶缘：三层内翻暗带（12 / 7 / 3.2 px）+ 一圈连续底光 + 24 段按光向调制的卷边亮部（用 `butt` 收口，逐段 `round` 会叠出珠链）。
+- 其它：叶心凹陷与亮点、420 粒斑、4 颗水珠，`ppu 3`（288×240）。
+
+**④ 几何：叶缘被网格切成折线**
+
+`plant()` 的叶子网格原来 8×6，叶子按水面坡度逐顶点位移（`vPlantSlope`），20×14 时叶缘仍有十来处硬角，32×24 才顺。花瓣与茎不受影响，保持 8×6。
+
+**⑤ 池心荷叶放大**
+
+`LOTUS_CENTER` 尺寸 1.30 / 1.20 / 1.08 / 1.00 → 1.62 / 1.50 / 1.36 / 1.26（冬 1.34 / 1.24）。屏幕上单片叶从 ~80 px 到 ~120 px，叶脉与褶皱才有地方站。
+
+**证据**：`docs/evidence/koi-draw/2026-12-02-lotus-pond.jpg`（Garden 全景，夏）、`2026-12-02-lotus-detail.jpg`（叶簇特写，青蛙停在叶上）。
+
+**本轮门禁**：`tsc` 0 错；`koi-draw 46/46`、`koi-loop 59/59`、`koi-runtime-copy 23/23`、`koi-save-v2 74/74`、`koi-copy 28/28`；`site-build PASS 405/405`、`site-dom 91/91`、`site-visual 49/49`；koi 构建体积 **4,536,301 B**。fps 本轮波动大（koi 11.9–28.9，同机 `hug` 仍 56.0），与本机另开的 Edge 有关，非本轮改动。
+

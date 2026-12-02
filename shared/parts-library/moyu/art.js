@@ -704,40 +704,151 @@
     }
     ctx.restore();
   }
-  function lotusLeafSprite(age = 'green', ppu = 2) {
+  function lotusLeafSprite(age = 'green', ppu = 3) {
     const c = canvas(96 * ppu, 80 * ppu), ctx = c.getContext('2d');
     ctx.scale(ppu, ppu); ctx.translate(48, 40);
     const dry = age === 'dry', yellow = age === 'yellow', rnd = randomSeed(dry ? 143 : yellow ? 97 : 41);
-    const path = new Path2D();
-    for (let i = 0; i <= 100; i++) {
-      const a = .15 + i / 100 * (TAU - .38), r = 39 * (1 + Math.sin(a * 11) * .035 + Math.sin(a * 5 + 1) * .03);
-      const x = Math.cos(a) * r, y = Math.sin(a) * r * (dry ? .54 : .8);
+    const sq = dry ? .56 : .8;
+    // 2026-12-02：叶缘不再是一个光滑的圆。三个谐波叠出荷叶特有的波浪边（低频让整片叶略歪，
+    // 高频给出细碎的起伏），并且左右不完全对称——真实荷叶没有一片是正圆的。
+    const edge = (a) => {
+      const w = 1 + Math.sin(a * 5 + .4) * .030 + Math.sin(a * 11 + 1.9) * .020 + Math.sin(a * 23 + .7) * .010;
+      const r = 39 * w;
+      return [Math.cos(a) * r * (1 + Math.sin(a * 2 + .9) * .012), Math.sin(a) * r * sq];
+    };
+    const N = 168, path = new Path2D();
+    for (let i = 0; i <= N; i++) {
+      // 右侧留一道荷叶缺刻，用两段短弧收口，别再用一根直线横切过去。
+      const a = .18 + (i / N) * (TAU - .42);
+      const [x, y] = edge(a);
       if (i === 0) path.moveTo(x, y); else path.lineTo(x, y);
     }
-    path.lineTo(34, 0); path.closePath();
-    const g = ctx.createRadialGradient(-10, -11, 2, 3, 4, 43);
-    const colors = dry ? ['#ba985b', '#80613b', '#493d2e'] : yellow ? ['#d6bd60', '#9b9b47', '#566c37'] : ['#a5bd6c', '#608d53', '#2d604b'];
+    path.quadraticCurveTo(35.5, 2.6, 33.2, 0);
+    path.quadraticCurveTo(35.5, -2.6, edge(.18)[0], edge(.18)[1]);
+    path.closePath();
+
+    const g = ctx.createRadialGradient(-8, -9, 1.5, 3, 4, 44);
+    // 2026-12-02（第二轮）：叶面提对比——叶心更黄绿、叶缘更沉，缩到屏幕上才不会是一片均匀的绿盘。
+    const colors = dry ? ['#c0a06a', '#84653e', '#463a2c'] : yellow ? ['#dcc468', '#9e9c49', '#516637'] : ['#c4d98c', '#69985a', '#21503e'];
     colors.forEach((color, i) => g.addColorStop(i / 2, color));
-    ctx.fillStyle = g; ctx.fill(path); ctx.strokeStyle = dry ? '#65503a' : '#3f6745'; ctx.lineWidth = .8; ctx.stroke(path);
+    ctx.fillStyle = g; ctx.fill(path);
+    ctx.strokeStyle = dry ? 'rgba(74,58,40,.85)' : 'rgba(40,76,52,.8)'; ctx.lineWidth = .7; ctx.stroke(path);
+
     ctx.save(); ctx.clip(path);
-    ctx.lineWidth = .45; ctx.strokeStyle = dry ? 'rgba(224,190,127,.07)' : 'rgba(225,230,146,.06)';
-    for (let i = 0; i < 18; i++) {
-      const a = i / 18 * TAU, x = Math.cos(a) * 42, y = Math.sin(a) * (dry ? 25 : 34);
-      ctx.beginPath(); ctx.moveTo(2, 2); ctx.quadraticCurveTo(x * .55 + 2, y * .4 + 2, x, y); ctx.stroke();
-      for (let j = 1; j <= 3; j++) {
-        const q = j / 4; ctx.beginPath(); ctx.moveTo(x * q, y * q); ctx.lineTo(x * q - Math.sin(a) * 6, y * q + Math.cos(a) * 4); ctx.stroke();
+
+    // 叶面从叶心向外压暗：叶心受光、叶缘落影，这是荷叶看起来「有厚度」的一半。
+    const vg = ctx.createRadialGradient(2, 2, 5, 2, 2, 46);
+    vg.addColorStop(0, 'rgba(252,254,206,.26)');
+    vg.addColorStop(.55, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(7,26,19,.34)');
+    ctx.fillStyle = vg; ctx.fillRect(-52, -42, 104, 84);
+    // 光从左上来，右下这半边是背光：一层斜向暗部，叶面才不是一个均匀的绿盘。
+    const lin = ctx.createLinearGradient(-34, 34, 32, -26);
+    lin.addColorStop(0, 'rgba(5,22,16,.20)');
+    lin.addColorStop(.52, 'rgba(0,0,0,0)');
+    lin.addColorStop(1, 'rgba(236,246,196,.10)');
+    ctx.fillStyle = lin; ctx.fillRect(-52, -42, 104, 84);
+
+    // 叶面的辐射褶皱：真荷叶不是一片平盘，从叶心到叶缘有十几道软折，叶缘因此呈扇形起伏。
+    // 细叶脉缩到屏幕尺寸只剩一条灰线，宽而低的明暗才会被读成「叶子有起伏」。
+    ctx.globalCompositeOperation = 'soft-light';
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * TAU + .2, a2 = a + .13;
+      const [ex, ey] = edge(a), [ex2, ey2] = edge(a2);
+      ctx.lineWidth = 9 + (i % 3) * 4;
+      ctx.strokeStyle = i % 2
+        ? (dry ? 'rgba(34,22,12,.17)' : 'rgba(6,20,12,.16)')
+        : (dry ? 'rgba(252,232,186,.14)' : 'rgba(240,250,198,.13)');
+      ctx.lineCap = 'round';
+      // 褶皱收到 0.9R 就停：一直画到叶缘会和边缘的波浪叠出尖齿。
+      ctx.beginPath(); ctx.moveTo(2.2, 2.2);
+      ctx.quadraticCurveTo(ex * .5, ey * .5, ex2 * .90, ey2 * .90); ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+
+    // 叶脉：真荷叶是 30 条上下的细密放射脉，脉本身只比叶面深一档，
+    // 蜡质反光才是叶面上最亮的东西。之前把脉画成 4px 宽的黑条，出来是西瓜纹。
+    const veinDark = dry ? 'rgba(66,48,30,.46)' : 'rgba(18,48,30,.38)';
+    const veinLight = dry ? 'rgba(238,214,158,.10)' : 'rgba(228,246,188,.10)';
+    const NV = 30;
+    for (let i = 0; i < NV; i++) {
+      const a = (i / NV) * TAU + .12;
+      const [ex, ey] = edge(a), nx = -Math.sin(a), ny = Math.cos(a) * sq;
+      const curl = (i % 3 === 0 ? 1 : i % 3 === 1 ? -.7 : .35) * 2.0;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.5; ctx.strokeStyle = veinDark;
+      ctx.beginPath(); ctx.moveTo(2.2, 2.2);
+      ctx.quadraticCurveTo(ex * .5 + nx * curl, ey * .5 + ny * curl, ex * .985, ey * .985); ctx.stroke();
+      // 脉侧的蜡质高光比脉宽、比脉淡，压出的是一条散开的反光带，不是一个边。
+      ctx.lineWidth = 4.6; ctx.strokeStyle = veinLight;
+      ctx.beginPath(); ctx.moveTo(2.2, 2.2);
+      ctx.quadraticCurveTo(ex * .5 + nx * (curl + 1.9), ey * .5 + ny * (curl + 1.6), ex * .93, ey * .93); ctx.stroke();
+      // 二级脉：沿主脉一路分出短斜线，左右交替、疏密不一。
+      // 每一点两侧都画会排成整齐的锯齿链，反而比不画更假。
+      if (i % 2 === 0) {
+        ctx.lineWidth = .8; ctx.strokeStyle = 'rgba(16,44,30,.16)';
+        let side = i % 4 === 0 ? 1 : -1;
+        for (let t = .26; t <= .94; t += .20) {
+          const [px, py] = edge(a);
+          const bx = 2.2 + (px - 2.2) * t, by = 2.2 + (py - 2.2) * t;
+          const l = (1.1 + t * 2.0) * (side > 0 ? 1 : .82), sp = .86 * side + (i % 3) * .06;
+          ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - Math.sin(a + sp) * l, by + Math.cos(a + sp) * l * sq); ctx.stroke();
+          side = -side;
+        }
       }
     }
-    for (let i = 0; i < 700; i++) {
-      ctx.fillStyle = rnd() < .5 ? 'rgba(234,223,154,.06)' : 'rgba(27,58,37,.07)';
-      ctx.fillRect(rnd() * 90 - 45, rnd() * 70 - 35, .5 + rnd() * 1.5, .4 + rnd());
+
+    // 叶缘向下翻：近边缘一圈越靠外越暗，叶子才有厚度，不再是一张贴纸。
+    ctx.lineJoin = 'round';
+    for (const [lw, a] of [[12, .12], [7, .15], [3.2, .20]]) {
+      ctx.lineWidth = lw; ctx.strokeStyle = `rgba(5,22,16,${a})`;
+      ctx.stroke(path);
     }
+
+    // 叶面的斑与细颗粒：密度降下来，但把尺寸和对比拉开，别铺成一层均匀的噪点。
+    for (let i = 0; i < 420; i++) {
+      const px = rnd() * 90 - 45, py = rnd() * 70 - 35, s = .4 + rnd() * 1.9;
+      ctx.fillStyle = rnd() < .5 ? 'rgba(236,226,158,.055)' : 'rgba(24,54,35,.075)';
+      ctx.beginPath(); ctx.ellipse(px, py, s, s * .62, rnd() * TAU, 0, TAU); ctx.fill();
+    }
+
+    // 叶缘内侧的翻边：先压一圈连续的底光，再按光向叠局部亮部。
+    // 逐段描边会在圆头上叠出「珠链」，所以调制层用 butt 收口，段与段之间精确衔接。
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = dry ? 'rgba(240,214,160,.10)' : 'rgba(226,244,190,.12)';
+    ctx.stroke(path);
+    ctx.lineCap = 'butt'; ctx.lineWidth = 3.2;
+    for (let i = 0; i < 24; i++) {
+      const s0 = i / 24, s1 = (i + 1) / 24;
+      const a0 = .18 + s0 * (TAU - .42), a1 = .18 + s1 * (TAU - .42);
+      const [x0, y0] = edge(a0), [x1, y1] = edge(a1), lit = .5 + .5 * Math.cos(a0 - 2.3);
+      if (lit < .42) continue;
+      ctx.strokeStyle = dry ? `rgba(240,214,160,${.26 * (lit - .42)})` : `rgba(228,246,192,${.30 * (lit - .42)})`;
+      ctx.beginPath(); ctx.moveTo(x0 * .968, y0 * .968); ctx.lineTo(x1 * .968, y1 * .968); ctx.stroke();
+    }
+    ctx.lineCap = 'round';
+
     if (dry) {
-      ctx.strokeStyle = 'rgba(58,43,29,.55)'; ctx.lineWidth = 1.4;
-      for (const a of [.9, 2.5, 3.8, 5.3]) { ctx.beginPath(); ctx.moveTo(Math.cos(a) * 34, Math.sin(a) * 20); ctx.lineTo(Math.cos(a) * 17, Math.sin(a) * 11); ctx.stroke(); }
+      // 枯叶：折痕更深，边缘发褐。
+      ctx.strokeStyle = 'rgba(56,41,27,.5)'; ctx.lineWidth = 1.3;
+      for (const a of [.9, 2.5, 3.8, 5.3]) {
+        const [ex, ey] = edge(a);
+        ctx.beginPath(); ctx.moveTo(ex * .86, ey * .86); ctx.lineTo(ex * .42, ey * .42); ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(90,66,40,.4)'; ctx.lineWidth = 1;
+      ctx.stroke(path);
     }
     ctx.restore();
-    ctx.fillStyle = dry ? '#6c5234' : '#b9c778'; ctx.beginPath(); ctx.ellipse(2, 2, 2.3, 1.8, 0, 0, TAU); ctx.fill();
+
+    // 叶心：叶柄着生处是一个小凹，先一圈暗，再一点亮。
+    const hub = ctx.createRadialGradient(2, 2, .6, 2, 2, 6.4);
+    hub.addColorStop(0, dry ? 'rgba(150,116,72,.9)' : 'rgba(198,214,132,.95)');
+    hub.addColorStop(.45, dry ? 'rgba(90,68,42,.55)' : 'rgba(86,124,74,.5)');
+    hub.addColorStop(1, 'rgba(20,44,30,0)');
+    ctx.fillStyle = hub; ctx.beginPath(); ctx.ellipse(2, 2, 6.4, 5.4, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = dry ? '#6a4f33' : '#a9b96c';
+    ctx.beginPath(); ctx.ellipse(2, 2, 1.9, 1.5, 0, 0, TAU); ctx.fill();
+
     lotusDew(ctx, 2, 2, 39, dry ? 23 : 31, dry);
     return { canvas: c, ppu, px: .5, py: .5 };
   }

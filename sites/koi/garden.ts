@@ -437,7 +437,13 @@ export class GardenHost implements KoiHost {
     };
     this.sprites = ART.miscSprites(false);
     const lotus = await this.loadImage(this.assets.sprites.lotus).catch(() => null);
-    if (lotus) Object.assign(this.sprites, ART.originalLotusSprites(lotus));
+    // 2026-12-02：上游那张裁图版的荷叶只有 192px、叶缘是一圈光滑圆盘，放大到池心就是一张绿饼。
+    // 叶子改用程序化版（波浪叶缘、辐射褶皱、细脉、卷边），只从这里取花和苞，保住水彩笔触。
+    if (lotus) {
+      for (const [key, sprite] of Object.entries(ART.originalLotusSprites(lotus))) {
+        if (!/Leaf$/.test(key)) (this.sprites as Record<string, unknown>)[key] = sprite;
+      }
+    }
     const flora = await this.loadImage(this.assets.sprites.flora).catch(() => null);
     if (flora) Object.assign(this.sprites, ART.driftingSprites(flora, this.assets.sprites.floraJson));
 

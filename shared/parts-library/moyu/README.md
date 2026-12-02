@@ -29,6 +29,17 @@ sprite painter, WebGL2 water renderer and seasonal scene without copying the
 | `LOTUS_CENTER` | 不存在 | 新增，四季 3–5 张池心荷叶（夏多一朵花），锚点 `(1280,792)` |
 | `frogHomeDefs` | 只有露出水面的石头 | 石头 + 大荷叶（`p.leaf && p.r > 30*scale`，屏幕坐标 + 第 5 位 `true`） |
 
+2026-12-02 第三轮，青蛙「太大」、荷叶「建模粗糙」：
+
+| 位置 | 上游 | 本地 |
+| --- | --- | --- |
+| `Frog.size` | `0.88 + rnd()*.26` | `1.08 + rnd()*.16`（约上一轮的一半，页面上 ~33 px） |
+| `beginLeap` 的 `hop` | `clamp(d*.16,12,56) * scale` | `clamp(d*.20,16,68) * scale`（随体型一起收） |
+| 荷叶 sprite 来源 | `garden.ts` 用 `originalLotusSprites()` 整体覆盖，叶子是 192 px 裁图 | 只从裁图取花与苞（`/Leaf$/` 跳过），叶子改用 `lotusLeafSprite()` 程序化版 |
+| `lotusLeafSprite` | 上游没有 | 168 段三谐波波浪叶缘 + 舌尖缺刻、30 条主脉（暗脉 + 蜡质反光带）、二级脉沿脉交错、16 道辐射褶皱（`soft-light`，收在 0.9R）、叶缘三层内翻暗带 + 按光向调制的卷边、叶心凹陷、水珠，`ppu 3` |
+| `LOTUS_CENTER` 尺寸 | 1.30 / 1.20 / 1.08 / 1.00 | 1.62 / 1.50 / 1.36 / 1.26（冬 1.34 / 1.24），让叶面细节有展示空间 |
+| `plant()` 网格 | `cols 8 / rows 6` | 叶子 `32 / 24`，花与茎仍是 `8 / 6`（叶缘按水面坡度逐顶点位移，网格稀会被切成折线） |
+
 其余代码与上游一致；回上游时把这些改动一起摘掉即可。
 
 The web asset pack is in `assets/koi-moyu/`; see its `CREDITS.md` for artwork and

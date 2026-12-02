@@ -41,10 +41,10 @@
   // 池心的第二簇荷叶（2026-12-02）：青蛙要有能跳上去的落脚点，这里的叶子比池边那组大一号。
   // 偏移同样是画布 px，锚点在画面中央偏下。
   const LOTUS_CENTER = {
-    spring: [['lotusLeaf',-46,8,1.30,.35],['lotusLeaf',26,-12,1.20,-.5],['lotusLeaf',66,30,1.08,.8],['lotusLeaf',-84,40,1.00,-.2]],
-    summer: [['lotusLeaf',-46,8,1.30,.35],['lotusLeaf',26,-12,1.20,-.5],['lotusLeaf',66,30,1.08,.8],['lotusLeaf',-84,40,1.00,-.2],['lotusFlower',-4,-32,1.02,.1]],
-    autumn: [['lotusYellowLeaf',-46,8,1.30,.35],['lotusYellowLeaf',26,-12,1.20,-.5],['lotusLeaf',66,30,1.08,.8],['lotusYellowLeaf',-84,40,1.00,-.2]],
-    winter: [['lotusDryLeaf',-46,8,1.10,.35],['lotusDryLeaf',26,-12,1.02,-.5],['lotusStem',66,30,.90,.8]]
+    spring: [['lotusLeaf',-46,8,1.62,.35],['lotusLeaf',26,-12,1.50,-.5],['lotusLeaf',66,30,1.36,.8],['lotusLeaf',-84,40,1.26,-.2]],
+    summer: [['lotusLeaf',-46,8,1.62,.35],['lotusLeaf',26,-12,1.50,-.5],['lotusLeaf',66,30,1.36,.8],['lotusLeaf',-84,40,1.26,-.2],['lotusFlower',-4,-32,1.02,.1]],
+    autumn: [['lotusYellowLeaf',-46,8,1.62,.35],['lotusYellowLeaf',26,-12,1.50,-.5],['lotusLeaf',66,30,1.36,.8],['lotusYellowLeaf',-84,40,1.26,-.2]],
+    winter: [['lotusDryLeaf',-46,8,1.34,.35],['lotusDryLeaf',26,-12,1.24,-.5],['lotusStem',66,30,.90,.8]]
   };
   // Seconds the summer bud takes to open into a second flower: slow enough to read as a lotus
   // opening, not as a sprite swap.
@@ -441,9 +441,9 @@
   class Frog {
     constructor(variant, rnd) {
       Object.assign(this, { variant, rnd, x: 0, y: 0, angle: rnd() * TAU, home: -1, u: 0, v: 0,
-        // 2026-12-02：青蛙要真看得见。原尺寸在页面上只有 ~20px，和叶面纹理分不开；
-        // 现在按 2 倍画，落在荷叶上能一眼认出腿和眼睛。
-        size: 2.15 + rnd() * .3, state: 'hidden', perch: true, alpha: 0, timer: .5 + rnd() * 4,
+        // 2026-12-02：先放大到看得清（~65px），用户觉得太大，缩到一半（~33px）——
+        // 仍比上游的 ~20px 大一截，但不再压过乌龟和荷叶。
+        size: 1.08 + rnd() * .16, state: 'hidden', perch: true, alpha: 0, timer: .5 + rnd() * 4,
         stroke: rnd() * TAU, ripple: 0, speed: 0, hop: 0, hopNow: 0, t: 0, dur: 1,
         from: [0, 0], to: [0, 0], land: 'water', nextRock: null, target: null,
         breath: rnd() * TAU, bob: 0, croak: 0, throat: 0 });
@@ -495,7 +495,7 @@
       this.dur = clamp(.38 + d / (520 * scene.scale), .4, 1.15);
       // 跳跃弧线抬高，落在荷叶上时能看清是「跳过去」而不是滑过去。
       // 高度只跟跳距有关（青蛙大小时会同步长大，别再来乘 size，否则会跳成两米）。
-      this.hop = clamp(d * .24, 22, 96) * scene.scale;
+      this.hop = clamp(d * .20, 16, 68) * scene.scale;
       this.land = land; this.nextRock = rock; this.state = 'leap';
       this.angle = Math.atan2(ty - this.y, tx - this.x);
     }
