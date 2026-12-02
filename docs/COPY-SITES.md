@@ -445,7 +445,7 @@ export const UI = {
 } as const;
 
 // 每站三个入口（首屏三层 + 带走入口）
-// `/koi` 的完整键表（COPY.koi，280 叶）见 §8；这里只列首屏三层，键名是 paper.*
+// `/koi` 的完整键表（COPY.koi，282 叶）见 §8；这里只列首屏三层，键名是 paper.*
 export const ENTRY = {
   license:   { h1: 'License',  hook: 'A permit to simply be.',            cta: 'Stamp it' },
   hug:       { h1: 'Hug',      hook: 'Send a little warmth as a link.',   cta: 'Let it go' },
@@ -462,7 +462,7 @@ export const ENTRY = {
 >
 > **红线**：`/koi` 产物里 0 个 CJK 可见字符（先解 `\uXXXX` 再数）。所以本节每一行的英文值都是纯 ASCII——`·` `…` `“”` `—` `×` 一律不用；并列用 `, `，省略用 `...`。
 >
-> **结构**：`COPY.koi = { paper, garden, cast, album, draw, terms, firsts }`；键名 `<区>.<元素或用途>[.<状态>]`，小写 camelCase。共 **280** 个叶子键（paper 30 · garden 97 · cast 23 · album 22 · draw 31 · terms 58 · firsts 19）；`paper.cta` 是唯一的 `null`。
+> **结构**：`COPY.koi = { paper, garden, cast, album, draw, terms, firsts }`；键名 `<区>.<元素或用途>[.<状态>]`，小写 camelCase。共 **282** 个叶子键（paper 30 · garden 98 · cast 23 · album 22 · draw 32 · terms 58 · firsts 19）；`paper.cta` 是唯一的 `null`。
 >
 > **风格**：安静、短。按钮 ≤ 3 词，提示 ≤ 12 词，toast 一句一事；不用感叹号，不卖萌。Garden 的副题沿用 `/hug` `/still` 的口吻：陈述眼前的事，不劝、不承诺。英式拼写（watercolour / catalogue），与 §2 About 一致。「失败」不是玩法状态（没有倒计时、没有输、没有体力）；`failed` 只出现在真错误的提示里（启动、导入）。
 >
@@ -530,6 +530,7 @@ Esc 菜单的取值、季节条、名牌、40 s 后的 Keep。`paper.menu.*` 是
 | `garden.dock.feed` | `Feed` | dock 按钮 |
 | `garden.dock.cast` | `One cast` | dock 按钮 |
 | `garden.dock.fish` | `My koi` | dock 按钮 |
+| `garden.dock.draw` | `Draw a koi` | dock 按钮（画鱼入口，画出的鱼留在 Garden 池） |
 | `garden.dock.album` | `Album` | dock 按钮 |
 | `garden.dock.season` | `Seasons` | dock 按钮 |
 | `garden.dock.weather` | `Weather` | dock 按钮 |
@@ -714,6 +715,7 @@ Paper 案上入口与画鱼对话框。提交校验只有两条（≥ 2 笔、�
 | `draw.toast.pondFull` | `The pond is full. Take one back to the paper, or release a koi.` | toast（入池时池满） |
 | `draw.toast.quota` | `This one stays on the paper for now.` | toast（localStorage 配额异常） |
 | `draw.toast.returned` | `Back on the paper. Bring it back whenever you like.` | toast（收回纸页） |
+| `draw.toast.paperDone` | `It is in this paper's water now.` | toast（Paper 里画完，鱼留在纸面） |
 | `draw.transition.skip` | `Tap anywhere to skip` | 入池过渡层的提示（点任意处跳过） |
 
 ### 8.6 `terms` · 术语

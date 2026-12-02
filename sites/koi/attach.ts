@@ -12,7 +12,7 @@
 // (the name tag and the transition run on `handle.onFrame`), every visible string from `COPY.koi`.
 import type { SiteHandle } from '../../shared/sites/shell';
 import { COPY, fmt } from '../../shared/sites/copy.mjs';
-import { getKoiState, setKoiHost } from '../../shared/parts/koi-pond/index';
+import { getKoiState, setKoiHost, setPaperFish } from '../../shared/parts/koi-pond/index';
 import { loadPond, recordFirst, savePond, type GardenFishSave, type PaperWeather, type PondSave, type Room, type Season } from './pond-save';
 import { createGardenHost, gardenHost, gardenRoomChanged, gardenToast, openNameDialog } from './garden';
 import { DRAW_SUBMIT_EVENT, DrawDialog, type DrawSubmitDetail } from './draw-dialog';
@@ -251,6 +251,14 @@ export function attach(handle: SiteHandle): void {
     nameItem.addEventListener('click', () => nameButton.click());
   }
 
+  // 鱼稿间两个房间共用；`drawTarget` 记住这一笔是从 Paper 的纸上开的，还是从 Garden 的 dock 开的。
+  const drawDialog = new DrawDialog({ frames: handle });
+  let drawTarget: Room = 'paper';
+  function openDraw(target: Room): void {
+    drawTarget = target;
+    drawDialog.open();
+  }
+
   // ── Garden host: one pond object, cues and shared-state notifications back to the site ──
   setKoiHost(createGardenHost(pond, {
     cue: (verb) => handle.stage.cue(verb),
@@ -266,21 +274,35 @@ export function attach(handle: SiteHandle): void {
       gardenToast(fmt('garden.toast.bootFailed', { error: message }));
       if (room === 'garden') setRoom('paper', true);
     },
+    draw: () => openDraw('garden'),
   }));
 
-  // ── Draw a koi: entry, dialog, submit -> v2 save -> transition -> Garden ──
+  // ── Draw a koi：两个房间各画各的，画完留在自己那一池 ──
+  // Paper 的入口是纸面上的 #draw-fish，Garden 的入口在池子的 dock 上（garden.ts 的 hooks.draw）。
+  // 两边共用同一个 DrawDialog 与存盘，靠 `drawTarget` 记住这一笔是从哪张画布开的。
   const drawButton = document.getElementById('draw-fish') as HTMLButtonElement | null;
-  const drawDialog = new DrawDialog({ frames: handle });
+
+  /** 把 Paper 池里现有的手绘鱼交给零件；存盘里没有 art 的（坏档降级成程序化鱼）跳过。 */
+  function publishPaperFish(): void {
+    const list = pond.paper.fish
+      .filter((fish) => fish.art && fish.id)
+      .map((fish) => ({ id: String(fish.id), canvas: rasterize(fish.art!), length: 0.42 }));
+    setPaperFish(list);
+  }
+
   if (drawButton) {
     (drawButton.querySelector('span') as HTMLElement).textContent = COPY.koi.draw.entry;
     drawButton.setAttribute('aria-haspopup', 'dialog');
-    drawButton.addEventListener('click', () => drawDialog.open());
+    drawButton.addEventListener('click', () => openDraw('paper'));
     if (visitJustRecorded) {
       // T15: the entry pulses once for 2.5 s on the very first visit.
       drawButton.classList.add('pulse');
       window.setTimeout(() => drawButton.classList.remove('pulse'), 2600);
     }
   }
+
+  // 打开页面时纸面上已有的手绘鱼先入池，别等第一次存盘才出现。
+  publishPaperFish();
 
   const transition = el('div');
   transition.id = 'draw-transition';
@@ -298,17 +320,25 @@ export function attach(handle: SiteHandle): void {
     to: { x: number; y: number };
     ctrl: { x: number; y: number };
     t: number;
+    /** 这一笔落在哪一池：纸面上就留在纸面，别把人拽去 Garden。 */
+    target: Room;
   }
   let flight: Flight | null = null;
   let pendingDrawn: { fish: GardenFishSave; at: { x: number; y: number } } | null = null;
 
   function land(): void {
     if (!flight) return;
-    const { fish, to } = flight;
+    const { fish, to, target } = flight;
     flight = null;
     transition.classList.remove('on');
     ring.classList.remove('on');
     flyer.style.backgroundImage = '';
+    if (target === 'paper') {
+      // 鱼落纸：这一刻才交给零件，看上去就是它刚落进水里。
+      publishPaperFish();
+      gardenToast(COPY.koi.draw.toast.paperDone);
+      return;
+    }
     setRoom('garden', true);
     const at = { x: to.x / Math.max(1, window.innerWidth), y: to.y / Math.max(1, window.innerHeight) };
     const host = gardenHost();
@@ -323,7 +353,9 @@ export function attach(handle: SiteHandle): void {
   globalThis.addEventListener(DRAW_SUBMIT_EVENT, (event) => {
     const detail = (event as CustomEvent<DrawSubmitDetail>).detail;
     if (!detail?.art) return;
-    if (pond.garden.fish.length >= POND_CAP) { gardenToast(COPY.koi.draw.toast.pondFull); return; }
+    const target: Room = drawTarget;
+    const pool = target === 'garden' ? pond.garden.fish : pond.paper.fish;
+    if (pool.length >= POND_CAP) { gardenToast(COPY.koi.draw.toast.pondFull); return; }
     const fish: GardenFishSave = {
       id: `drawn-${Date.now().toString(36)}`,
       name: detail.name || COPY.koi.terms.fishNameUnnamed,
@@ -341,8 +373,11 @@ export function attach(handle: SiteHandle): void {
       generation: 1,
       album: false,
     };
-    pond.garden.fish.push(fish);
-    pond.album.drawings = pond.garden.fish.filter((f) => f.album).map((f) => String(f.id ?? ''));
+    pool.push(fish);
+    // drawings 只是 Garden 那一池的索引，纸面上的鱼不该混进去。
+    if (target === 'garden') {
+      pond.album.drawings = pond.garden.fish.filter((f) => f.album).map((f) => String(f.id ?? ''));
+    }
     pond.album.stats.drawn = (pond.album.stats.drawn ?? 0) + 1;
     recordFirst(pond, 'drawn');
     savePond(pond);
@@ -358,6 +393,7 @@ export function attach(handle: SiteHandle): void {
       to,
       ctrl: { x: (from.x + to.x) / 2 + window.innerWidth * 0.18, y: Math.min(from.y, to.y) - window.innerHeight * 0.22 },
       t: 0,
+      target,
     };
     flyer.style.backgroundImage = `url("${rasterize(detail.art).toDataURL('image/png')}")`;
     ring.style.left = `${to.x}px`;

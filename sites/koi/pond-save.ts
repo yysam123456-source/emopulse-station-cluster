@@ -69,6 +69,12 @@ export interface PondSave {
     fishName: string;
     fishPalette: number;
     fishSeed: number;
+    /**
+     * 手绘的鱼，只活在 Paper 这一池。程序化那十几尾仍由 `fishSeed` 决定，不在这里；
+     * 这里只有用户按 Draw 画出来、并且选择留在这张纸上的鱼。
+     * Garden 的鱼在 `garden.fish`，两边互不串门（2026-12-02 从「画完全飞进 Garden」改过来）。
+     */
+    fish: GardenFishSave[];
   };
   garden: {
     weather: GardenWeather;
@@ -115,6 +121,7 @@ export function defaultPond(): PondSave {
       fishName: COPY.koi.terms.fishNameDefault,
       fishPalette: 0,
       fishSeed: 1087,
+      fish: [],
     },
     garden: {
       weather: 'sunny',
@@ -262,6 +269,16 @@ export function normalizePond(raw: any): PondSave {
     if (next) fish.push(next);
   }
 
+  // Paper 自己的手绘鱼。2026-12-02 之前的存档没有这个字段，一律读成空池。
+  const paperFish: GardenFishSave[] = [];
+  if (Array.isArray(paper.fish)) {
+    for (const item of paper.fish) {
+      if (paperFish.length >= 60) break;
+      const next = fishOf(item);
+      if (next) paperFish.push(next);
+    }
+  }
+
   return {
     version: POND_VERSION,
     updatedAt: Number.isFinite(source.updatedAt) ? source.updatedAt : Date.now(),
@@ -273,6 +290,7 @@ export function normalizePond(raw: any): PondSave {
       fishName: nameOf(paper.fishName, base.paper.fishName),
       fishPalette: Number.isInteger(paper.fishPalette) ? Math.max(0, Math.min(6, paper.fishPalette)) : base.paper.fishPalette,
       fishSeed: Number.isFinite(paper.fishSeed) ? Math.floor(paper.fishSeed) : base.paper.fishSeed,
+      fish: paperFish,
     },
     garden: {
       weather: gardenWeatherOf(garden.weather ?? migratedSettings.weather, base.garden.weather),
@@ -359,9 +377,16 @@ export function importPondText(text: string): { ok: true; pond: PondSave } | { o
   let raw: any;
   try { raw = JSON.parse(text); } catch { return { ok: false, error: COPY.koi.album.import.badJson }; }
   if (!raw || typeof raw !== 'object') return { ok: false, error: COPY.koi.album.import.notPond };
-  const fish = Array.isArray(raw.fish) ? raw.fish : raw.garden?.fish;
-  if (Array.isArray(fish) && fish.some((f: any) => !f || typeof f.name !== 'string')) {
-    return { ok: false, error: COPY.koi.album.import.noName };
+  // 两个池子的鱼都验一遍；旧导出（顶层 fish）也要认。
+  const pools = [
+    Array.isArray(raw.fish) ? raw.fish : null,
+    Array.isArray(raw.garden?.fish) ? raw.garden.fish : null,
+    Array.isArray(raw.paper?.fish) ? raw.paper.fish : null,
+  ].filter((list): list is any[] => Array.isArray(list));
+  for (const list of pools) {
+    if (list.some((f: any) => !f || typeof f.name !== 'string')) {
+      return { ok: false, error: COPY.koi.album.import.noName };
+    }
   }
   const pond = normalizePond(raw);
   recordFirst(pond, 'import');

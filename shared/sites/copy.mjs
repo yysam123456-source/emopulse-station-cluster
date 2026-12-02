@@ -71,6 +71,7 @@ const KOI = {
       feed: 'Feed',
       cast: 'One cast',
       fish: 'My koi',
+      draw: 'Draw a koi',
       album: 'Album',
       season: 'Seasons',
       weather: 'Weather',
@@ -289,6 +290,8 @@ const KOI = {
       pondFull: 'The pond is full. Take one back to the paper, or release a koi.',
       quota: 'This one stays on the paper for now.',
       returned: 'Back on the paper. Bring it back whenever you like.',
+      /** Paper 的鱼留在纸面：画完的那一刻给一句，说明它没有跑去 Garden。 */
+      paperDone: "It is in this paper's water now.",
     },
     transition: { skip: 'Tap anywhere to skip' },
   },

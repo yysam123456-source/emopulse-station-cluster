@@ -54,7 +54,8 @@ check(pond.version === 2, `version 应为 2，实得 ${pond.version}`);
 check(pond.season === V1.paper.season, `season 应取 paper.season（${V1.paper.season}），实得 ${pond.season}`);
 check(!('season' in pond.paper) && !('season' in pond.garden), 'v2 不该再有 paper.season / garden.season');
 check(pond.updatedAt === V1.updatedAt && pond.room === V1.room, 'updatedAt / room 应原样保留');
-check(same(pond.paper, { weather: 'drizzle', fishName: 'Grainbud', fishPalette: 4, fishSeed: 2024 }), `paper 应原样保留，实得 ${JSON.stringify(pond.paper)}`);
+// v2 起 paper 多了 fish（只装 Paper 手绘鱼），迁移时为空数组。
+check(same(pond.paper, { weather: 'drizzle', fishName: 'Grainbud', fishPalette: 4, fishSeed: 2024, fish: [] }), `paper 应原样保留（另加空的 fish），实得 ${JSON.stringify(pond.paper)}`);
 check(pond.garden.weather === 'rain' && pond.garden.night === true && pond.garden.names === true
   && pond.garden.turtles === false && pond.garden.crabs === false && pond.garden.butterflies === true
   && pond.garden.sound === true, `garden 设置应迁移（含 soundOn → sound），实得 ${JSON.stringify({ ...pond.garden, fish: undefined })}`);
@@ -112,6 +113,16 @@ for (const name of ['Dense', 'Heavy']) {
 }
 check(byName.Sketch?.art?.strokes?.length === 2 && byName.Sketch?.genome?.body === 'drawn', `合法 art 应保留且 genome.body 仍为 'drawn'，实得 ${JSON.stringify(byName.Sketch?.genome)} art=${Boolean(byName.Sketch?.art)}`);
 check(same(byName.Sketch?.parents, ['a', 'b']) || byName.Sketch?.parents === null, 'parents 应保留（数组或 null）');
+
+// paper.fish：同一套 art 守卫，且与 garden.fish 分池 —— Paper 画的鱼留在纸面，不串门。
+const paperKept = normalizePond({
+  ...V1,
+  paper: { ...V1.paper, fish: [{ name: 'Ink', palette: 2, seed: 5, art: artOk, genome: { body: 'drawn' } }, { name: 'Blob', palette: 1, seed: 6, art: artTooBig }] },
+});
+check(paperKept.paper.fish.length === 2, `paper.fish 应保留 2 尾，实得 ${paperKept.paper.fish.length}`);
+check(Boolean(paperKept.paper.fish[0]?.art), 'paper.fish：合法 art 应保留');
+check(!('art' in (paperKept.paper.fish[1] ?? {})), 'paper.fish：超限 art 应被丢弃');
+check(paperKept.garden.fish.length === 2, `paper.fish 不应流进 garden.fish，实得 ${paperKept.garden.fish.length}`);
 check(byName.Sketch?.generation === 1 && byName.Sketch?.album === true, 'generation / album 应保留');
 check(same(byName.Dense?.parents, ['a', 'b']) && byName.Dense?.generation === 2, 'art 被丢弃不应动 parents / generation');
 

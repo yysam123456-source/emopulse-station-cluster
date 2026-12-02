@@ -138,9 +138,9 @@ async function strokeThrough(page, rect, pts) {
   await sleep(80);
 }
 
-/** 打开画鱼对话框并等纸面布局完成。 */
-async function openDialog(page) {
-  await page.click('#draw-fish');
+/** 打开画鱼对话框并等纸面布局完成。`entry` 是入口按钮：Paper 是 `#draw-fish`，Garden 是 dock 上的 draw。 */
+async function openDialog(page, entry = '#draw-fish') {
+  await page.click(entry);
   await page.waitForFunction(() => document.querySelector('#draw-dialog[open] .d-paper') !== null, null, { timeout: 8000 });
   await sleep(250);
   const rect = await paperRect(page);
@@ -161,8 +161,8 @@ async function pickBrush(page, index) {
 }
 
 /** 画一条「圆鱼」：三笔叠在纸面中带，剪影高。 */
-async function drawRound(page) {
-  const rect = await openDialog(page);
+async function drawRound(page, entry = '#draw-fish') {
+  const rect = await openDialog(page, entry);
   await pickBrush(page, 2);
   await strokeThrough(page, rect, [[0.14, 0.46], [0.34, 0.40], [0.56, 0.40], [0.80, 0.46]]);
   await strokeThrough(page, rect, [[0.16, 0.30], [0.38, 0.24], [0.62, 0.24], [0.84, 0.30]]);
@@ -171,36 +171,45 @@ async function drawRound(page) {
 }
 
 /** 画一条「扁鱼」：两笔贴脊柱，剪影薄。 */
-async function drawFlat(page) {
-  const rect = await openDialog(page);
+async function drawFlat(page, entry = '#draw-fish') {
+  const rect = await openDialog(page, entry);
   await pickBrush(page, 0);
   await strokeThrough(page, rect, [[0.14, 0.50], [0.36, 0.49], [0.62, 0.49], [0.86, 0.50]]);
   await strokeThrough(page, rect, [[0.20, 0.54], [0.42, 0.55], [0.66, 0.55], [0.80, 0.54]]);
   return rect;
 }
 
-/** 等提交可用并提交，然后等落到 Garden。 */
-async function submit(page) {
+/**
+ * 等提交可用并提交；`room` 是这一笔该落的房间。
+ * 2026-12-02 起按房间分流：Paper 画的鱼留在 Paper 的纸面，Garden 画的鱼进 Garden 的池子，
+ * 提交后房间不再强制跳到 Garden。
+ */
+async function submit(page, room = 'garden') {
   await page.waitForFunction(() => {
     const b = document.querySelector('#draw-dialog .d-primary');
     return b instanceof HTMLButtonElement && !b.disabled;
   }, null, { timeout: 10000 });
   await page.click('#draw-dialog .d-primary');
-  await page.waitForFunction(() => document.body.dataset.room === 'garden', null, { timeout: 15000 });
+  await page.waitForFunction((r) => document.body.dataset.room === r, room, { timeout: 15000 });
   await settle(page, { frames: 45 });
 }
 
-/** 存档里的手绘鱼（按入池顺序）。 */
+/** 存档里的手绘鱼：`drawn` 是 Garden 池，`paperDrawn` 是 Paper 纸面那一池。 */
 const drawnOf = (page) => page.evaluate((key) => {
   try {
     const pond = JSON.parse(localStorage.getItem(key) || 'null');
-    const fish = pond?.garden?.fish ?? [];
+    const garden = pond?.garden?.fish ?? [];
+    const paper = pond?.paper?.fish ?? [];
+    const pick = (f) => ({
+      id: f.id, name: f.name, album: !!f.album, strips: f.art?.strokes?.length ?? 0, ribbon: f.art?.ribbon ?? [],
+    });
     return {
-      total: fish.length,
-      drawn: fish.filter((f) => f.art).map((f) => ({
-        id: f.id, name: f.name, album: !!f.album, strips: f.art?.strokes?.length ?? 0, ribbon: f.art?.ribbon ?? [],
-      })),
+      total: garden.length,
+      paperTotal: paper.length,
+      drawn: garden.filter((f) => f.art).map(pick),
+      paperDrawn: paper.filter((f) => f.art).map(pick),
       stats: pond?.album?.stats ?? null,
+      drawings: pond?.album?.drawings ?? null,
     };
   } catch (error) { return { error: String(error) }; }
 }, POND_KEY);
@@ -236,42 +245,49 @@ try {
     });
     check(ink > 0, '① 纸面上应能看到笔画（深色像素 > 0）');
 
-    await submit(page);
+    await submit(page, 'paper');
     const save = await drawnOf(page);
     check(!save.error, `① 读存档失败：${save.error}`);
-    check(save.drawn?.length === 1, `① 入池后应有 1 条手绘鱼，实得 ${save.drawn?.length}`);
-    check(save.drawn?.[0]?.strips === 3, `① 手绘鱼应有 3 笔，实得 ${save.drawn?.[0]?.strips}`);
-    check(save.drawn?.[0]?.album === false, '① 刚入池的手绘鱼不应标记为在纸页上（album=false）');
-    // 24 条原生鱼由 Garden 首次 saveNow 写回存档（面板与导出都能看到 24 + 手绘）；
-    // 这里只断言「手绘鱼已在池里且已被存档」，原生鱼总数放到 ⑤ 断言（那里存档已落定）。
+    check(save.paperDrawn?.length === 1, `① 在 Paper 画完应落进 paper.fish 1 条，实得 ${save.paperDrawn?.length}`);
+    check(save.paperDrawn?.[0]?.strips === 3, `① 手绘鱼应有 3 笔，实得 ${save.paperDrawn?.[0]?.strips}`);
+    check(save.paperDrawn?.[0]?.album === false, '① 刚画好的纸面鱼不该标记为在册（album=false）');
+    check((save.drawn?.length ?? 0) === 0, `① Paper 画的鱼不该进 Garden 池，实得 ${save.drawn?.length}`);
+    check((save.drawings?.length ?? 0) === 0, `① album.drawings 只收 Garden 的鱼，实得 ${JSON.stringify(save.drawings)}`);
+    // 24 条原生鱼由 Garden 首次 saveNow 写回存档；这里只断言「纸面鱼已在存档里」。
     check((save.stats?.drawn ?? 0) === 1, `① album.stats.drawn 应 = 1，实得 ${save.stats?.drawn}`);
     check(
-      !(save.drawn?.[0]?.name ?? '').match(CJK),
-      `① 手绘鱼默认名不该含 CJK，实得 ${JSON.stringify(save.drawn?.[0]?.name)}`,
+      !(save.paperDrawn?.[0]?.name ?? '').match(CJK),
+      `① 手绘鱼默认名不该含 CJK，实得 ${JSON.stringify(save.paperDrawn?.[0]?.name)}`,
     );
     await shot(page, 'draw-3-pond-drawn');
+
+    const roomAfter = await page.evaluate(() => document.body.dataset.room);
+    check(roomAfter === 'paper', `① 纸面鱼提交后应留在 Paper，实得 ${roomAfter}`);
 
     await page.reload();
     await settle(page, { frames: 90 });
     const after = await drawnOf(page);
-    check(after.drawn?.length === 1, `① reload 后手绘鱼应仍在，实得 ${after.drawn?.length}`);
-    check(after.drawn?.[0]?.strips === 3, `① reload 后 art.strokes.length 应 = 3，实得 ${after.drawn?.[0]?.strips}`);
+    check(after.paperDrawn?.length === 1, `① reload 后纸面鱼应仍在，实得 ${after.paperDrawn?.length}`);
+    check(after.paperDrawn?.[0]?.strips === 3, `① reload 后 art.strokes.length 应 = 3，实得 ${after.paperDrawn?.[0]?.strips}`);
   });
 
   await section('② 圆鱼 vs 扁鱼', async () => {
-    // 回 Paper 画第二条
-    await page.evaluate(() => {
-      const buttons = [...document.querySelectorAll('#room-switch button')];
-      const target = buttons.find((b) => (b.textContent || '').trim().toLowerCase() === 'paper');
-      target?.click();
-    });
-    await page.waitForFunction(() => document.body.dataset.room === 'paper', null, { timeout: 10000 });
-    await settle(page, { frames: 30 });
+    // 还在 Paper：再画一条扁鱼，两只都留在纸面这一池
+    const now = await page.evaluate(() => document.body.dataset.room);
+    if (now !== 'paper') {
+      await page.evaluate(() => {
+        const buttons = [...document.querySelectorAll('#room-switch button')];
+        const target = buttons.find((b) => (b.textContent || '').trim().toLowerCase() === 'paper');
+        target?.click();
+      });
+      await page.waitForFunction(() => document.body.dataset.room === 'paper', null, { timeout: 10000 });
+      await settle(page, { frames: 30 });
+    }
     await drawFlat(page);
-    await submit(page);
+    await submit(page, 'paper');
     const save = await drawnOf(page);
-    const [round, flat] = save.drawn ?? [];
-    check(save.drawn?.length === 2, `② 应有 2 条手绘鱼，实得 ${save.drawn?.length}`);
+    const [round, flat] = save.paperDrawn ?? [];
+    check(save.paperDrawn?.length === 2, `② 纸面应有 2 条手绘鱼，实得 ${save.paperDrawn?.length}`);
     check(round?.strips === 3 && flat?.strips === 2, `② 圆鱼 3 笔 / 扁鱼 2 笔，实得 ${round?.strips}/${flat?.strips}`);
     const one = round?.ribbon ?? [], two = flat?.ribbon ?? [];
     check(one.length === 16 && two.length === 16, `② ribbon 应各 16 段，实得 ${one.length}/${two.length}`);
@@ -287,15 +303,34 @@ try {
     await shot(page, 'pond-round-vs-flat');
   });
 
-  await section('③ 手绘鱼入池可见', async () => {
+  await section('③ Garden 自己的画鱼入口', async () => {
+    // 切到 Garden，等池塘真正就绪（遮罩收起、room 落定）
+    await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll('#room-switch button')];
+      const target = buttons.find((b) => (b.textContent || '').trim().toLowerCase() === 'garden');
+      target?.click();
+    });
+    await page.waitForFunction(() => document.body.dataset.room === 'garden', null, { timeout: 15000 });
+    await page.waitForFunction(() => document.body.getAttribute('data-garden-loading') === null, null, { timeout: 120000 });
+    await settle(page, { frames: 45 });
+
     const state = await page.evaluate(() => ({
       room: document.body.dataset.room,
       error: document.body.dataset.gardenError ?? '',
       lod: document.body.dataset.lod ?? '',
+      dock: [...document.querySelectorAll('#garden-dock button')].map((b) => b.dataset.action),
     }));
-    note(`③ room=${state.room} gardenError=${JSON.stringify(state.error)} lod=${state.lod}`);
-    check(state.room === 'garden', `③ 提交后应落在 Garden，实得 ${state.room}`);
+    note(`③ room=${state.room} gardenError=${JSON.stringify(state.error)} lod=${state.lod} dock=[${state.dock.join(',')}]`);
     check(state.error === '', `③ Garden 不该回退（dataset.gardenError=${JSON.stringify(state.error)}）`);
+    check(state.dock.includes('draw'), `③ Garden dock 应有 draw 入口，实得 [${state.dock.join(',')}]`);
+
+    // 从 dock 画一条：这条鱼只该进 Garden 池
+    await drawFlat(page, '#garden-dock button[data-action="draw"]');
+    await submit(page, 'garden');
+    const save = await drawnOf(page);
+    check(save.drawn?.length === 1, `③ Garden 画完应有 1 条手绘鱼进池，实得 ${save.drawn?.length}`);
+    check(save.paperDrawn?.length === 2, `③ Garden 画的鱼不该串进纸面，纸面应仍 2 条，实得 ${save.paperDrawn?.length}`);
+    check((save.drawings?.length ?? 0) === 0, `③ 新入池的鱼还没进 Album（album=false），drawings 应为空，实得 ${JSON.stringify(save.drawings)}`);
     check(browser.session.errors.length === 0, `③ CDP 侧页面错误应 = 0，实得 ${browser.session.errors.length}：${browser.session.errors.slice(0, 2).join(' | ')}`);
 
     // 打开鱼面板：手绘鱼那一行应有能画出来的缩略图（rasterize 在页面里真跑）
@@ -336,13 +371,15 @@ try {
     const text = readFileSync(out, 'utf8');
     const pond = JSON.parse(text);
     const drawn = (pond.garden?.fish ?? []).filter((f) => f.art);
-    check(drawn.length === 2, `④ 导出的 pond.json 里应有 2 条手绘鱼，实得 ${drawn.length}`);
-    check(drawn.every((f) => (f.art?.strokes?.length ?? 0) >= 2), '④ 导出的手绘鱼 art.strokes 应完整');
+    const paperDrawn = (pond.paper?.fish ?? []).filter((f) => f.art);
+    check(drawn.length === 1, `④ 导出的 pond.json 里 Garden 池应有 1 条手绘鱼，实得 ${drawn.length}`);
+    check(paperDrawn.length === 2, `④ 导出的 pond.json 里 paper.fish 应有 2 条手绘鱼，实得 ${paperDrawn.length}`);
+    check([...drawn, ...paperDrawn].every((f) => (f.art?.strokes?.length ?? 0) >= 2), '④ 导出的手绘鱼 art.strokes 应完整');
     check(
-      drainedRibbonOk(drawn),
+      drainedRibbonOk([...drawn, ...paperDrawn]),
       '④ 导出的手绘鱼 art.ribbon 应为 16 段且落在 [3.5,14]',
     );
-    note(`④ 导出 ${download.suggestedFilename} → pond.json（${text.length} B，${drawn.length} 条手绘鱼）`);
+    note(`④ 导出 ${download.suggestedFilename} → pond.json（${text.length} B，Garden ${drawn.length} + Paper ${paperDrawn.length} 条手绘鱼）`);
     await page.evaluate(() => document.getElementById('garden-panel-close')?.click());
   });
 
@@ -350,8 +387,9 @@ try {
     const save = await drawnOf(page);
     note(`⑤ 存档鱼数 ${save.total}（默认 ${DEFAULT_FISH} + 手绘 ${save.drawn?.length}），POND_CAP=${POND_CAP}`);
     check(save.total <= POND_CAP, `⑤ 存档鱼数不该超过 POND_CAP=${POND_CAP}，实得 ${save.total}`);
-    check(save.total === DEFAULT_FISH + 2, `⑤ 存档鱼数应为默认 ${DEFAULT_FISH} + 手绘 2，实得 ${save.total}`);
-    check((save.drawn?.length ?? 0) === 2, `⑤ 两条手绘鱼都应留在池里，实得 ${save.drawn?.length}`);
+    check(save.total === DEFAULT_FISH + 1, `⑤ Garden 存档鱼数应为默认 ${DEFAULT_FISH} + Garden 手绘 1，实得 ${save.total}`);
+    check((save.drawn?.length ?? 0) === 1, `⑤ Garden 那条手绘鱼应留在池里，实得 ${save.drawn?.length}`);
+    check((save.paperDrawn?.length ?? 0) === 2, `⑤ Paper 纸面应仍是 2 条，实得 ${save.paperDrawn?.length}`);
     // 设计 §8 第 5 条给的后备口径：默认 24 尾时如实记录，不假装跑了 30 尾
     note(`⑤ 同屏上限按 POND_CAP=${POND_CAP} 实现，默认池 ${DEFAULT_FISH} 尾；「同屏 30 尾」的 LOD 口径本轮未实现（见设计稿 §2.1 与交接文档偏离说明）`);
   });

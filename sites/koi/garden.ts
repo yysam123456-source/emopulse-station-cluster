@@ -107,6 +107,8 @@ function icon(name: string): SVGSVGElement {
     night: 'M20 14a8.5 8.5 0 1 1-10-11 7 7 0 0 0 10 11Z',
     import: 'M12 3v12 M7 10l5 5 5-5 M4 21h16',
     export: 'M12 21V9 M7 14l5-5 5 5 M4 3h16',
+    // 毛笔：一支斜笔加一笔落下的墨点，跟 Paper 的 #draw-fish 同一个动作。
+    draw: 'M5 19c2 0 3-1 4-3l7-7 2 2-7 7c-1 2-2 3-4 3H5Z M15 3l2-1 5 5-1 2-2 1-4-4V3Z',
   };
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -140,6 +142,8 @@ export interface GardenHooks {
   weatherChanged(word: GardenWeather): void;
   /** The pond could not start; the site goes back to Paper. */
   failed(message: string): void;
+  /** 打开的鱼稿间：站点层持有 DrawDialog 与它的存盘，所以由站点决定往哪一池落。 */
+  draw?(): void;
 }
 
 interface Cast {
@@ -677,6 +681,8 @@ export class GardenHost implements KoiHost {
       ['feed', 'feed', D.feed, () => this.feedAtCenter()],
       ['cast', 'cast', D.cast, () => this.startCast()],
       ['fish', 'fish', D.fish, () => this.openPanel('fish')],
+      // 画鱼：Garden 这一侧画出来的鱼直接进这口池子，和 Paper 那张纸上的鱼互不相通。
+      ['draw', 'draw', D.draw, () => this.hooks.draw?.()],
       ['album', 'album', D.album, () => this.openPanel('album')],
       ['season', 'season', D.season, () => this.openPanel('season')],
       ['weather', 'weather', D.weather, () => this.openPanel('weather')],

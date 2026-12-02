@@ -13,7 +13,7 @@
 - **Paper Room**：ink / watercolour / real 三画法、11 尾水墨鱼、MENU 控制、40 秒 Keep。
 - **Garden Room**：MoYu 四季底图 + 同一块 GL 上的池塘场景，24 尾原生锦鲤起（上限 60）、7 种花色、命名/手绘/放生、九粒投喂、食量榜、天气、月相、环境音、河灯。
 - **One Cast**：抛竿 → 等待 → 咬钩 → 收线 → Keep / Release；没有倒计时、没有失败、没有体力/货币。
-- **研墨画鱼**：Paper 案上的 `Draw a koi` → 对话框里真画 → 提交后写进同一份存档，鱼飞进 Garden 入池（FR-SWM-003）。
+- **研墨画鱼**：Paper 案上的 `Draw a koi` 与 Garden dock 上的 `Draw a koi` 各开各的画布，画出的鱼各留各的池（`paper.fish` / `garden.fish`），互不串门（FR-SWM-003，2026-12-02 起按房间分流）。
 - **Pond Album / Firsts**：记录推门、抛竿、留下、放生、雪、夜、手绘、河灯、导入、迁移和四季初见。
 - **`pond.json`**：导出/导入同一份 `PondSave`，旧 `bichi-pond-v1` / `xitan-pond-v1` / `bitan-pond-v1` 自动迁移。
 - **零外部请求**：两个房间的代码、四张 1080p 四季图、缩略图、荷花/漂浮物、三段 Opus 音频全部内联。
@@ -109,7 +109,7 @@ Album 页底部的 credit 文案是 `Artwork / simulation: MoYu (YYTT20261026), 
 **按当前口径不做**
 
 - 桌面端（Wallpaper Engine / Windows / macOS / Android 壳）**未做**，4K 桌面衍生素材留在第三方素材区。
-- Paper 仍是 11 尾水墨鱼，Garden 是 24–60 尾锦鲤；两端共享存档、季节、名字、Firsts，但 Paper 不把 Garden 的整群鱼画进纸面。Paper 的「一条命名鱼」是水墨池里的一个标签，不是第二套 fish renderer。
+- Paper 仍是 11 尾水墨鱼（再由 `paper.fish` 叠上手绘鱼），Garden 是 24–60 尾锦鲤；两端共享存档、季节、名字、Firsts，但 Paper 不把 Garden 的整群鱼画进纸面。Paper 的「一条命名鱼」是水墨池里的一个标签，不是第二套 fish renderer；手绘鱼用 `DrawnSchool` 贴图鱼单独一层。
 - Garden 的帧率预算按现有 1080p WebP 设计；低端机走 MoYu 的 2D fallback / 降档路径。
 
 **与设计稿的偏离（需在验收时知道，不是遗漏）**
@@ -119,3 +119,33 @@ Album 页底部的 credit 文案是 `Artwork / simulation: MoYu (YYTT20261026), 
 - 投喂手绘鱼出墨色粒子（T16）未做。
 - 测试基建口径变更：`tests/lib/with-prelude.mjs` 的 `data-gl-webgl2-all` 现在是「拿到过上下文且未被 lose 的 canvas 数」，累计成功次数另记在 `webgl2Calls`；旧口径与「all=1 且 lose=1」天然互斥。这是测试口径，不是产品代码。
 - `COPY.koiPond` 过渡别名已于 2026-12-02 删除（`build.mjs` 四处、`tests/site-dom.mjs` 的 `copyOf()`、`tests/koi-copy.mjs` 的 ④ 一并改到 `COPY.koi.paper`）。保留这条只为说明：`COPY.koi` 顶层没有 `h1` / `hook`，首屏三层在 `.paper` 里。
+
+---
+
+## 6. 2026-12-02 三项产品调整
+
+**① Paper 的 fps 8 → 60**
+
+`shared/parts/koi-pond/index.ts` 的默认 `fps` 原样照抄上游 zz85 koi 的 8（版画式逐格），产品侧定为 60：`fps: Q.has('fps') ? num('fps', 60) : 60`。墨与纸本来就走满帧，这次把 pig 层（鱼、浮萍）的重绘门槛一起放开；`?fps=` 仍可回退到 `FPS_STEPS` 里的任意档。Garden 房间是 host 直通，本来就不读这个 fps，只在 `lod === 'low'` 时隔帧。
+
+实测（2026-12-02）：`verify:site` → `koi ready high 60.0`，`site-visual: PASS 49/49`；headed Edge 截图见 `docs/evidence/tmp-drawn/paper-60.png`。
+
+**② 画鱼按房间分流**
+
+- 存档：`PondSave.paper` 新增 `fish: GardenFishSave[]`（复用 Garden 鱼类型，含 `art`）。`defaultPond().paper.fish = []`，`normalizePond()` 里 `paperFish` 与 `fishOf` 同一套校验（上限 60），`importPondText()` 的名字校验扫 `raw.fish` / `raw.garden.fish` / `raw.paper.fish` 三池。
+- Paper 侧渲染：新零件模块 `shared/parts/koi-pond/modules/drawn-fish.ts` 的 `DrawnSchool`，把 `rasterize(art)` 出的 336×98 canvas 包成 `CanvasTexture` 贴到 billboard 平面（`renderOrder=3`，`depthWrite:false`），漫游目标点 + 转向限速 + 指尖避让。零件对外只开 `setPaperFish(list)` / `getPaperFish()`。
+- 站点侧分流：`sites/koi/attach.ts` 的 `drawTarget: Room` 记住这一笔从哪张画布开；`openDraw(target)` 两个入口共用同一个 `DrawDialog`；提交按 `drawTarget` 写 `pond.paper.fish` 或 `pond.garden.fish`；过渡动画的 `Flight.target === 'paper'` 时 `publishPaperFish()` 并提示 `koi.draw.toast.paperDone`，**不再 `setRoom('garden')`**；`album.drawings` 只索引 Garden 那一池。
+- Garden 侧入口：`sites/koi/garden.ts` 的 `GardenHooks.draw?()` + dock 新增 `draw`（毛笔图标），文案 `koi.garden.dock.draw: 'Draw a koi'`。
+
+实测：在页面里派发 `koi:draw:submit` 走真实链路 → 提交后 `paper.fish=1`、`garden.fish=0`；刷新后仍在。`koi-draw: PASS 46/46`（Paper 画 2 条留纸面、Garden dock 画 1 条进池、导出 `pond.json` 两池各就各位）。
+
+**③ Garden 池生态加厚**
+
+改的是 vendored 的 `shared/parts-library/moyu/scene.js`（README 原先写「五模块 unmodified」，本轮起不再是）：
+
+- `SEASONAL_FROGS`：`{spring:2, summer:3, autumn:1, winter:0}`（上游把青蛙「退休」成 0，sprite 与行为代码都还在，本轮恢复）。
+- `this.turtles = [0,1,0]`：2 只 → 3 只（第三只复用 0 号变体，Turtle 之间有互斥逻辑）。
+- 乌龟尺寸 `(1.08 + rnd()*.14) * .95`（原 `*.8`）。
+- `LOTUS_PLANTS`：spring 4→7、summer 7→10、autumn 5→7 株，新株都用已有 sprite 类型并放在边缘（`|dx|` 72–96），不压鱼群。
+
+实测：headed Edge 1280×720 截 `docs/evidence/tmp-drawn/garden-life.png`（spring），三只乌龟同屏、左岸 8 片荷叶、岸边花与草更密；dock 九项 `[feed,cast,fish,draw,album,season,weather,night,sound]`。

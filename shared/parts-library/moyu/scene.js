@@ -31,10 +31,11 @@
   for(const season of ['summer','autumn','winter'])seasonalFloaters[season]=seasonalFloaters[season].map(([x,y,rx,kind,ry=rx])=>[x*1.25,y*1.25,rx*1.25,kind,ry*1.25]);
   // A small lotus patch in the lower-left water, following the plant's annual cycle.
   // Sprite, offset from the patch, size, rotation. All artwork is cached in the sprite atlas.
+  // 2026-12-02：每季补一两株，池面不至于只剩中间几片；新加的都在边缘，不压鱼群。
   const LOTUS_PLANTS = {
-    spring: [['lotusLeaf',-52,10,.54,-.4],['lotusLeaf',0,28,.7,.35],['lotusLeaf',45,-9,.46,-.9],['lotusLeaf',-10,-25,.35,.8]],
-    summer: [['lotusLeaf',-65,13,.9,-.4],['lotusLeaf',4,35,1,.35],['lotusLeaf',65,7,.88,-.8],['lotusLeaf',4,-29,.82,.8],['lotusLeaf',-41,-32,.65,-1],['lotusFlower',-13,18,.82,.12],['lotusBud',58,-4,.75,.3]],
-    autumn: [['lotusYellowLeaf',-57,17,.9,-.4],['lotusYellowLeaf',13,33,.88,.35],['lotusDryLeaf',60,4,.7,-.8],['lotusPod',-15,-4,.86,-.14],['lotusPod',47,-19,.64,.25]],
+    spring: [['lotusLeaf',-52,10,.54,-.4],['lotusLeaf',0,28,.7,.35],['lotusLeaf',45,-9,.46,-.9],['lotusLeaf',-10,-25,.35,.8],['lotusLeaf',-78,-18,.42,.5],['lotusLeaf',72,-26,.38,-.3],['lotusLeaf',88,18,.34,.9]],
+    summer: [['lotusLeaf',-65,13,.9,-.4],['lotusLeaf',4,35,1,.35],['lotusLeaf',65,7,.88,-.8],['lotusLeaf',4,-29,.82,.8],['lotusLeaf',-41,-32,.65,-1],['lotusFlower',-13,18,.82,.12],['lotusBud',58,-4,.75,.3],['lotusLeaf',-84,22,.72,.2],['lotusLeaf',80,-24,.66,-.45],['lotusLeaf',96,26,.58,.6]],
+    autumn: [['lotusYellowLeaf',-57,17,.9,-.4],['lotusYellowLeaf',13,33,.88,.35],['lotusDryLeaf',60,4,.7,-.8],['lotusPod',-15,-4,.86,-.14],['lotusPod',47,-19,.64,.25],['lotusYellowLeaf',-80,-20,.62,.3],['lotusDryLeaf',84,-14,.55,.5]],
     winter: [['lotusDryLeaf',-53,25,.7,-.4],['lotusDryLeaf',32,32,.54,.4],['lotusStem',-22,25,.95,-.1],['lotusStem',55,22,.73,.2],['lotusDryPod',-24,7,.74,-.22],['lotusDryPod',35,9,.62,.18]]
   };
   // Seconds the summer bud takes to open into a second flower: slow enough to read as a lotus
@@ -51,8 +52,9 @@
     autumn: { butterflies: [1], dragonflies: [0], fireflies: 0 },
     winter: { butterflies: [], dragonflies: [], fireflies: 0 }
   };
-  // Frogs have been retired from the pond; the sprite code stays for the atlas tests.
-  const SEASONAL_FROGS = { spring: 0, summer: 0, autumn: 0, winter: 0 };
+  // 2026-12-02 产品决策：把青蛙请回池子。上游把这四个数写成 0 表示「从池塘退休」，
+  // sprite、跳跃、鸣叫和惊扰的代码一直都在；这里只是重新给它们开数量。
+  const SEASONAL_FROGS = { spring: 2, summer: 3, autumn: 1, winter: 0 };
   function floaterDefinitions(season) {
     const drifters = root.POND_DRIFTERS?.[season] || [];
     return (seasonalFloaters[season] || FLOATERS).filter(f => f[3] !== 'f' || f[2] > 25 || !drifters.some(d => Math.hypot(d.ix-f[0],d.iy-f[1]) < Math.max(d.w,d.h)));
@@ -161,8 +163,8 @@
   const TURTLE_CLEARANCE = 34;
   class Turtle {
     constructor(variant, rnd) {
-      // 0.8× the old shell: the pond's turtles read as too big beside the koi.
-      Object.assign(this, { variant, rnd, x: .25 + rnd() * .5, y: .3 + rnd() * .45, angle: rnd() * TAU, v: 0, turn: 0, stroke: rnd() * TAU, depth: .5, depthGoal: .5, goal: null, goalTime: 0, rest: 2 + rnd() * 4, breath: 20 + rnd() * 30, surfaced: 0, look: 0, lookGoal: 0, neck: 1, size: (1.08 + rnd() * .14) * .8, bubble: 0 });
+      // 0.95× the old shell: 0.8 在绿水与浮叶之间几乎看不出来，0.95 还保得住「乌龟比锦鲤小」。
+      Object.assign(this, { variant, rnd, x: .25 + rnd() * .5, y: .3 + rnd() * .45, angle: rnd() * TAU, v: 0, turn: 0, stroke: rnd() * TAU, depth: .5, depthGoal: .5, goal: null, goalTime: 0, rest: 2 + rnd() * 4, breath: 20 + rnd() * 30, surfaced: 0, look: 0, lookGoal: 0, neck: 1, size: (1.08 + rnd() * .14) * .95, bubble: 0 });
     }
     startle(x, y, w, h, radius, habitat) {
       const px = this.x * w, py = this.y * h;
@@ -605,7 +607,9 @@
     constructor(R, sim, rnd = Math.random) {
       this.R = R; this.sim = sim; this.rnd = rnd; this.time = 0; this.w = 1; this.h = 1; this.scale = 1;
       this.chats = []; this.nextChat = 6;
-      this.turtles = [0, 1].map(v => new Turtle(v, rnd));
+      // 2026-12-02：三只乌龟（第三只复用 0 号变体），并且放大回接近原始壳径，
+      // 原来 0.8× 在绿水里几乎看不见。
+      this.turtles = [0, 1, 0].map(v => new Turtle(v, rnd));
       this.butterflies = [0, 1, 2].map(s => new Butterfly(s, rnd));
       this.dragonflies = [0, 1].map(s => new Dragonfly(s, rnd));
       this.crabs = [0, 1, 0].map(v => new Crab(v, rnd)); this.crabHomes = []; this.crabTaken = [];

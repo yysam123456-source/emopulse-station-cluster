@@ -26,6 +26,7 @@ import { makeCausticPass, makeBottom, makeComposite, makeGrade, mulberry32 } fro
 import { seasonNow } from '../../parts-library/koi/surface.js';
 import { makePaint } from '../../parts-library/koi/paint.js';
 import { FishSchool } from './modules/fish-school';
+import { DrawnSchool, type DrawnFishInput } from './modules/drawn-fish';
 import { SurfaceEcology } from './modules/surface-ecology';
 import { CameraRig, FOV } from './modules/camera-rig';
 import { makeInk, NF } from '../../parts-library/koi/ink.js';
@@ -200,6 +201,24 @@ export function getKoiState(): KoiRuntimeState {
   return { ...koiState };
 }
 
+// ── Paper 自己的手绘鱼 ──────────────────────────────────────────────────────
+// 2026-12-02 起两个房间各养各的鱼：Paper 画完留在 Paper，Garden 画完留在 Garden。
+// 零件不认识画稿格式，只收已经栅格化好的画布；`setPaperFish` 可以早于实例调用。
+type DrawnSink = (list: readonly DrawnFishInput[]) => void;
+let drawnSink: DrawnSink | null = null;
+let drawnWanted: readonly DrawnFishInput[] = [];
+
+/** 交给当前零件实例；实例还没建（或正在重建）时先记住，建好后立刻补上。 */
+export function setPaperFish(list: readonly DrawnFishInput[]): void {
+  drawnWanted = Array.isArray(list) ? list : [];
+  drawnSink?.(drawnWanted);
+}
+
+/** 零件还没就绪时暂存的那份（测试与站点层都能读到，避免「画了但没出现」）。 */
+export function getPaperFish(): readonly DrawnFishInput[] {
+  return drawnWanted;
+}
+
 // 站点与零件若被打成两个模块实例，setKoiHost 到不了零件这边：兜底读 globalThis.__koiHost，或听 koi:host。
 if (typeof (globalThis as any).__koiHost === 'function') hostFactory = (globalThis as any).__koiHost;
 if (typeof globalThis.addEventListener === 'function') {
@@ -248,7 +267,9 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
     rain: paperWeather(urlWeather),
     season: pick(SEASONS, Q.get('season') ?? opts.season ?? null, seasonNow() as Season),
     music: pick(MUSICS, Q.get('music') ?? opts.music ?? null, 'off'),
-    fps: Q.has('fps') ? num('fps', 8) : 8,
+    // Paper 的墨稿节奏。上游默认 8（版画式的「刻」），产品侧 2026-12-02 定为 60：
+    // 站上要的是连续游动，`?fps=` 仍可回退到 8 看原件的刻版感。
+    fps: Q.has('fps') ? num('fps', 60) : 60,
     still: Q.has('still') && Q.get('still') !== '0',
     motion: Q.has('motion') && Q.get('motion') !== '0',
   };
@@ -349,6 +370,11 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
     count: clamp(Math.round(num('fish', MOBILE ? 9 : 11)), 1, 30),
   });
   const fish = fishSchool.fish;
+  // 手绘鱼走独立通道：`FishSchool` 只造程序化的 Koi 网格，贴图鱼进不去。
+  const drawnSchool = new DrawnSchool(fishScene, cam, rng);
+  const myDrawnSink: DrawnSink = (list) => drawnSchool.sync(list, view);
+  drawnSink = myDrawnSink;
+  if (drawnWanted.length > 0) drawnSchool.sync(drawnWanted, view);
   const surfaceEcology = new SurfaceEcology({
     shared,
     scene: surfScene,
@@ -474,6 +500,8 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
     comp.u.uSlosh.value.w = ky;
     renderer.setSize(w, h, false);
     sizeTargets();
+    // 视口变了，手绘鱼的漫游目标也要跟着收进新池子。
+    drawnSchool.layout({ hx: view.hx, hy: view.hy });
   }
 
   function setFloor(): void {
@@ -721,6 +749,7 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
       onEat: (x: number, y: number) => { ripple(x, y, 0.7); audio.gulp(); },
     };
     fishSchool.update(dt, W);
+    drawnSchool.update(dt, { hx: view.hx, hy: view.hy }, fingersIn);
     if (startle && startle.t !== time) startle = null;
     surfaceEcology.update({ dt, t: time, hx: view.hx, hy: view.hy, tilt: motion.tilt, ripples, ripple });
   }
@@ -1029,6 +1058,8 @@ function create(env: PartEnv, opts: KoiOptions = {}): PartInstance {
       bottomRT = fishRT = sceneRT = shadowRT = pigRT = causticRT = null;
       ink.free?.();
       surfaceEcology.dispose();
+      drawnSchool.dispose();
+      if (drawnSink === myDrawnSink) drawnSink = null;
       fishSchool.dispose();
       renderer.dispose();
     },
