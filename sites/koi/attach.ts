@@ -17,6 +17,7 @@ import { loadPond, recordFirst, savePond, type GardenFishSave, type PaperWeather
 import { createGardenHost, gardenHost, gardenRoomChanged, gardenToast, openNameDialog } from './garden';
 import { DRAW_SUBMIT_EVENT, DrawDialog, type DrawSubmitDetail } from './draw-dialog';
 import { rasterize } from './ink-fish';
+import { PaperSeason } from './paper-season';
 
 declare const __KOI_ASSETS__: { readonly thumbs: Record<Season, string> };
 
@@ -54,6 +55,8 @@ export function attach(handle: SiteHandle): void {
   const pond: PondSave = loadPond();
   const q = queryOf();
   const body = document.body;
+  // Paper 的四季：纸色 + 墨浓 + 物候（春絮/夏光斑/秋叶/冬雪）。Garden 房间下 CSS 会把层收掉。
+  const paperSeason = new PaperSeason(handle);
   let visitJustRecorded = false;
 
   // ── URL: room, season, weather, fish seed (old names `rain` / `s` kept) ──
@@ -155,6 +158,7 @@ export function attach(handle: SiteHandle): void {
     if (persist) savePond(pond);
     handle.stage.cue(`season:${season}`);
     body.dataset.season = season;
+    paperSeason.setSeason(season);
     for (const b of Array.from(seasonBar.querySelectorAll('button'))) {
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.season === season));
     }
@@ -461,6 +465,7 @@ export function attach(handle: SiteHandle): void {
   keepTimer = window.setTimeout(() => { if (keepButton) keepButton.hidden = false; }, KEEP_AFTER_SECONDS * 1000);
   setRoom(pond.room, false);
   body.dataset.season = pond.season;
+  paperSeason.setSeason(pond.season, true);
   syncWeather();
   window.addEventListener('pagehide', () => {
     window.clearTimeout(keepTimer);

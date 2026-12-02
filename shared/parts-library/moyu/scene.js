@@ -38,6 +38,14 @@
     autumn: [['lotusYellowLeaf',-57,17,.9,-.4],['lotusYellowLeaf',13,33,.88,.35],['lotusDryLeaf',60,4,.7,-.8],['lotusPod',-15,-4,.86,-.14],['lotusPod',47,-19,.64,.25],['lotusYellowLeaf',-80,-20,.62,.3],['lotusDryLeaf',84,-14,.55,.5]],
     winter: [['lotusDryLeaf',-53,25,.7,-.4],['lotusDryLeaf',32,32,.54,.4],['lotusStem',-22,25,.95,-.1],['lotusStem',55,22,.73,.2],['lotusDryPod',-24,7,.74,-.22],['lotusDryPod',35,9,.62,.18]]
   };
+  // 池心的第二簇荷叶（2026-12-02）：青蛙要有能跳上去的落脚点，这里的叶子比池边那组大一号。
+  // 偏移同样是画布 px，锚点在画面中央偏下。
+  const LOTUS_CENTER = {
+    spring: [['lotusLeaf',-46,8,1.30,.35],['lotusLeaf',26,-12,1.20,-.5],['lotusLeaf',66,30,1.08,.8],['lotusLeaf',-84,40,1.00,-.2]],
+    summer: [['lotusLeaf',-46,8,1.30,.35],['lotusLeaf',26,-12,1.20,-.5],['lotusLeaf',66,30,1.08,.8],['lotusLeaf',-84,40,1.00,-.2],['lotusFlower',-4,-32,1.02,.1]],
+    autumn: [['lotusYellowLeaf',-46,8,1.30,.35],['lotusYellowLeaf',26,-12,1.20,-.5],['lotusLeaf',66,30,1.08,.8],['lotusYellowLeaf',-84,40,1.00,-.2]],
+    winter: [['lotusDryLeaf',-46,8,1.10,.35],['lotusDryLeaf',26,-12,1.02,-.5],['lotusStem',66,30,.90,.8]]
+  };
   // Seconds the summer bud takes to open into a second flower: slow enough to read as a lotus
   // opening, not as a sprite swap.
   const LOTUS_BLOOM = 60;
@@ -433,13 +441,21 @@
   class Frog {
     constructor(variant, rnd) {
       Object.assign(this, { variant, rnd, x: 0, y: 0, angle: rnd() * TAU, home: -1, u: 0, v: 0,
-        size: .88 + rnd() * .26, state: 'hidden', perch: true, alpha: 0, timer: .5 + rnd() * 4,
+        // 2026-12-02：青蛙要真看得见。原尺寸在页面上只有 ~20px，和叶面纹理分不开；
+        // 现在按 2 倍画，落在荷叶上能一眼认出腿和眼睛。
+        size: 2.15 + rnd() * .3, state: 'hidden', perch: true, alpha: 0, timer: .5 + rnd() * 4,
         stroke: rnd() * TAU, ripple: 0, speed: 0, hop: 0, hopNow: 0, t: 0, dur: 1,
         from: [0, 0], to: [0, 0], land: 'water', nextRock: null, target: null,
         breath: rnd() * TAU, bob: 0, croak: 0, throat: 0 });
       this.ripple = Math.floor(this.stroke / TAU);
     }
-    at(R, homes, h, u, v) { const [x, y, rx, ry] = homes[h]; return R.imageToScreen(x + u * rx, y + v * ry); }
+    at(R, homes, h, u, v) {
+      const home = homes[h];
+      // 荷叶是屏幕坐标（第 5 位 true），石头是画布坐标；两者共用同一张落脚点表。
+      if (home[4]) return [home[0] + u * home[2], home[1] + v * home[3]];
+      const [x, y, rx, ry] = home;
+      return R.imageToScreen(x + u * rx, y + v * ry);
+    }
     waterTarget(scene, near) {
       const spots = scene.frogSpots, r = this.rnd, scale = scene.scale;
       let pool = spots;
@@ -455,13 +471,13 @@
       const homes = scene.frogHomes, r = this.rnd;
       if (!homes.length) return null;
       const pool = homes.filter(h => h !== this.home), list = pool.length ? pool : homes;
-      const a = r() * TAU, d = Math.sqrt(r()) * .5;
+      const a = r() * TAU, d = Math.sqrt(r()) * .3;
       return { home: list[Math.floor(r() * list.length)], u: Math.cos(a) * d, v: Math.sin(a) * d };
     }
     emerge(scene) {
       const r = this.rnd, rock = scene.frogHomes.length && r() < .65;
       if (rock) {
-        const a = r() * TAU, d = Math.sqrt(r()) * .5;
+        const a = r() * TAU, d = Math.sqrt(r()) * .3;
         this.home = scene.frogHomes[Math.floor(r() * scene.frogHomes.length)];
         this.u = Math.cos(a) * d; this.v = Math.sin(a) * d;
         [this.x, this.y] = this.at(scene.R, scene.frogHomeDefs, this.home, this.u, this.v);
@@ -477,7 +493,9 @@
       const d = Math.hypot(tx - this.x, ty - this.y);
       this.from = [this.x, this.y]; this.to = [tx, ty]; this.t = 0;
       this.dur = clamp(.38 + d / (520 * scene.scale), .4, 1.15);
-      this.hop = clamp(d * .16, 12, 56) * scene.scale * this.size;
+      // 跳跃弧线抬高，落在荷叶上时能看清是「跳过去」而不是滑过去。
+      // 高度只跟跳距有关（青蛙大小时会同步长大，别再来乘 size，否则会跳成两米）。
+      this.hop = clamp(d * .24, 22, 96) * scene.scale;
       this.land = land; this.nextRock = rock; this.state = 'leap';
       this.angle = Math.atan2(ty - this.y, tx - this.x);
     }
@@ -571,8 +589,11 @@
       const x = this.x, y = this.y - lift + bob;
       const a = this.angle, c = Math.cos(a), si = Math.sin(a);
       const at = (lx, ly) => [x + (lx * c - ly * si) * s, y + (lx * si + ly * c) * s];
-      const lit = [look.bright * look.tint[0] * A, look.bright * look.tint[1] * A, look.bright * look.tint[2] * A, A];
-      const layer = lift > 2 * scale ? 'air' : 'surface';
+      // 青蛙是浮在水面上的实体，永远压在荷叶 / 水草之上（plants 层在 surface 之后画，
+      // 用 surface 会被叶子盖掉半只，2026-12-02 实测）。水色只染一半，认出是青蛙而不是一团苔。
+      const tint = look.tint, mix = .38;
+      const lit = [look.bright * (tint[0] * mix + (1 - mix)) * A, look.bright * (tint[1] * mix + (1 - mix)) * A, look.bright * (tint[2] * mix + (1 - mix)) * A, A];
+      const layer = 'air';
       const off = (3 + lift * .18) * scale, dx = look.shadowDir[0] * off, dy = look.shadowDir[1] * off + lift;
       const fade = clamp(1 - lift / (90 * scale), .35, 1);
       R.sprite(lift > 2 * scale ? 'airShadow' : 'surface', S[`frog${v}_body`], this.x + dx, this.y + dy, a, s * 1.04, s * 1.04, [0, 0, 0, .3 * A * fade]);
@@ -649,7 +670,9 @@
       for(const c of this.crabs){c.homes=this.crabHomeDefs;c.home=0;c.state='hidden';c.alpha=0;c.timer=1+rnd()*5;}
       this.frogCount=SEASONAL_FROGS[this.season]||0;
       this.activeFrogs=this.frogs.slice(0,this.frogCount);
-      this.frogHomeDefs=this.floaterDefs.filter(f=>f[3]==='r').map(([x,y,rx,,ry])=>[x,y,rx*.55,ry*.55]);
+      this.frogStoneDefs=this.floaterDefs.filter(f=>f[3]==='r').map(([x,y,rx,,ry])=>[x,y,rx*.55,ry*.55]);
+      // `frogHomeDefs` 在 resize() 里重建成「石头 + 荷叶」的合并表（荷叶是屏幕坐标，第 5 位为 true）。
+      this.frogHomeDefs=this.frogStoneDefs.slice();
       for(const f of this.frogs)Object.assign(f,{state:'hidden',alpha:0,home:-1,perch:true,hopNow:0,timer:.5+f.rnd()*3});
       this.petals.length=0;this.splashes.length=0;this.rain.length=0;this.wakes.clear();this.waterRipples.length=0;
       this.snowCover=0;this.wetCover=0;
@@ -988,13 +1011,21 @@
       const [ix, iy] = scale < .5
         ? R.imageToScreen(map.width * .234, map.height * .625)
         : R.imageToScreen(690, 930);
-      this.lotusPlants=LOTUS_PLANTS[this.season].map(([sprite,dx,dy,size,angle],i)=>{
+      // 池心那簇荷叶的锚点：tests 1:1 用画布坐标，页面上按底图比例取中央偏下。
+      const [cx, cy] = scale < .5
+        ? R.imageToScreen(map.width * .5, map.height * .55)
+        : R.imageToScreen(1280, 792);
+      const plantAt = (list, ax, ay, phaseBase) => list.map(([sprite,dx,dy,size,angle],i)=>{
         const s=size*this.scale,leaf=sprite.includes('Leaf'),r=(leaf?48:sprite==='lotusStem'?82:72)*s,motionMargin=50*this.scale;
-        const [x,y]=this.sim.habitat.project(ix+dx*this.scale,iy+dy*this.scale,r+motionMargin);
-        return {sprite,x,y,s,angle,phase:i*2.17,r,leaf,motionMargin,rootOffset:sprite==='lotusFlower'?30*s:0,water:leaf?.35:0,pool:leaf?.35:0,ox:0,oy:0,vx:0,vy:0,ja:0,jv:0,bend:0,bv:0};
+        const [x,y]=this.sim.habitat.project(ax+dx*this.scale,ay+dy*this.scale,r+motionMargin);
+        return {sprite,x,y,s,angle,phase:phaseBase+i*2.17,r,leaf,motionMargin,rootOffset:sprite==='lotusFlower'?30*s:0,water:leaf?.35:0,pool:leaf?.35:0,ox:0,oy:0,vx:0,vy:0,ja:0,jv:0,bend:0,bv:0};
       });
+      this.lotusPlants=[
+        ...plantAt(LOTUS_PLANTS[this.season], ix, iy, 0),
+        ...plantAt(LOTUS_CENTER[this.season] || [], cx, cy, 3.4),
+      ];
       for(const p of this.lotusPlants){
-        if(p.sprite==='lotusFlower'||p.sprite==='lotusLeaf')this.spots.push([p.x,p.y]);
+        if(p.sprite==='lotusFlower'||p.sprite==='lotusLeaf'||p.sprite==='lotusYellowLeaf')this.spots.push([p.x,p.y]);
         if(p.sprite==='lotusBud')this.buds.push([p.x,p.y-15*p.s]);
       }
       // Stalks the summer has yet to grow, each with its own patch of open water beside the leaves.
@@ -1014,8 +1045,14 @@
       // Crabs only live on the rocks and banks that are on screen.
       this.crabHomes = this.crabHomeDefs.map((c, i) => [i, R.imageToScreen(c[0], c[1])]).filter(([, [x, y]]) => x > 30 && x < w - 30 && y > 30 && y < h - 30).map(([i]) => i);
       for (const c of this.crabs) if (!this.crabHomes.includes(c.home)) { c.state = 'hidden'; c.timer = 1 + this.rnd() * 5; }
-      // Frogs perch on those same emergent stones and paddle between open-water spots.
-      this.frogHomes = this.frogHomeDefs.map((c, i) => [i, R.imageToScreen(c[0], c[1])]).filter(([, [x, y]]) => x > 30 && x < w - 30 && y > 30 && y < h - 30).map(([i]) => i);
+      // Frogs perch on those same emergent stones AND on the big lotus leaves (2026-12-02:
+      // 用户要求青蛙能跳上荷叶，所以叶子也进落脚点表，用屏幕坐标 + 第 5 位 true 标记)。
+      // 注意 p.s 是缩放比例、p.r 才是屏幕半径，落脚点要按半径筛，别按比例。
+      const lotusPerch = this.lotusPlants
+        .filter((p) => p.leaf && p.r > 30 * this.scale)
+        .map((p) => [p.x, p.y, p.r * .46, p.r * .46, true]);
+      this.frogHomeDefs = [...this.frogStoneDefs, ...lotusPerch];
+      this.frogHomes = this.frogHomeDefs.map((c, i) => [i, c[4] ? [c[0], c[1]] : R.imageToScreen(c[0], c[1])]).filter(([, [x, y]]) => x > 30 && x < w - 30 && y > 30 && y < h - 30).map(([i]) => i);
       this.frogSpots = [];
       const margin = 34 * this.scale;
       for (let gy = 1; gy <= 7; gy++) for (let gx = 1; gx <= 9; gx++) {

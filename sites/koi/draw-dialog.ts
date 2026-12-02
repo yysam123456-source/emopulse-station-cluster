@@ -54,10 +54,12 @@ const DEBOUNCE_MS = 100;
 const MIN_COVERAGE = 0.03;
 const PREVIEW_W = 280;
 const PREVIEW_H = 110;
-const BRUSHES: ReadonlyArray<{ key: 'thin' | 'medium' | 'thick'; base: number }> = [
-  { key: 'thin', base: 2 }, { key: 'medium', base: 4 }, { key: 'thick', base: 7 },
-];
-const INK_NAMES = ['pineSoot', 'cinnabar', 'ochre', 'indigo', 'gamboge'] as const;
+// 2026-12-02：水墨里不要颜色，只有松烟墨；笔宽从三档改成一根滑杆（1.2–18 px，0.5 一档），
+// 让「细到一根须、粗到一块鳃」都能调出来。
+const BRUSH_MIN = 1.2;
+const BRUSH_MAX = 18;
+const BRUSH_STEP = 0.5;
+const BRUSH_DEFAULT = 4;
 
 interface ActiveStroke {
   p: number[];
@@ -125,15 +127,14 @@ export class DrawDialog {
   private readonly signInput = el('input') as HTMLInputElement;
   private readonly hint = el('p', 'd-hint');
   private submit!: HTMLButtonElement;
-  private readonly brushButtons = new Map<string, HTMLButtonElement>();
-  private readonly inkButtons = new Map<string, HTMLButtonElement>();
-  private readonly customInk = el('input') as HTMLInputElement;
+  private readonly sizeInput = el('input') as HTMLInputElement;
+  private tip!: HTMLElement;
   private eraserButton!: HTMLButtonElement;
   private guideButton!: HTMLButtonElement;
   private strokes: Stroke[] = [];
   private size = { w: 1, h: 1 };
   private active: ActiveStroke | null = null;
-  private base = 4;
+  private base = BRUSH_DEFAULT;
   private ink: string = INKS[0];
   private erasing = false;
   private guide = false;
@@ -219,32 +220,20 @@ export class DrawDialog {
     body.append(this.paper, side);
 
     const tools = el('div', 'd-tools');
-    const brushes = el('div', 'd-group');
-    brushes.setAttribute('role', 'group');
-    for (const { key, base } of BRUSHES) {
-      const b = toggle(D.brush[key], 'd-brush');
-      b.addEventListener('click', () => { this.base = base; this.syncToggles(); });
-      this.brushButtons.set(key, b);
-      brushes.appendChild(b);
-    }
-    const inks = el('div', 'd-group');
-    inks.setAttribute('role', 'group');
-    INKS.forEach((hex, i) => {
-      const b = toggle('', 'd-ink');
-      b.style.setProperty('--ink', hex);
-      b.setAttribute('aria-label', D.ink[INK_NAMES[i]]);
-      b.title = D.ink[INK_NAMES[i]];
-      b.addEventListener('click', () => { this.ink = hex; this.customInk.value = hex; this.syncToggles(); });
-      this.inkButtons.set(hex, b);
-      inks.appendChild(b);
+    // 只有一根笔宽滑杆：左边是细线，右边是粗笔，拇指上直接显示当前粗细。
+    const weight = el('label', 'd-size');
+    this.sizeInput.type = 'range';
+    this.sizeInput.min = String(BRUSH_MIN);
+    this.sizeInput.max = String(BRUSH_MAX);
+    this.sizeInput.step = String(BRUSH_STEP);
+    this.sizeInput.value = String(BRUSH_DEFAULT);
+    this.sizeInput.setAttribute('aria-label', D.brush.size);
+    this.sizeInput.title = D.brush.size;
+    this.sizeInput.addEventListener('input', () => {
+      this.base = Number(this.sizeInput.value);
+      this.syncToggles();
     });
-    const custom = el('label', 'd-custom');
-    this.customInk.type = 'color';
-    this.customInk.value = this.ink;
-    this.customInk.setAttribute('aria-label', D.ink.custom);
-    this.customInk.addEventListener('input', () => { this.ink = this.customInk.value; this.syncToggles(); });
-    custom.append(this.customInk, el('span', undefined, D.ink.custom));
-    inks.appendChild(custom);
+    weight.append(el('span', 'd-size-min'), this.sizeInput, el('span', 'd-size-max'), this.tip = el('span', 'd-size-tip'));
 
     const undo = el('button', 'd-tool', D.tool.undo);
     undo.type = 'button';
@@ -256,7 +245,7 @@ export class DrawDialog {
     clear.addEventListener('click', () => { this.strokes = []; this.paint(); this.refresh(); });
     this.guideButton = toggle(D.tool.guide, 'd-tool');
     this.guideButton.addEventListener('click', () => { this.guide = !this.guide; this.syncToggles(); this.paint(); });
-    tools.append(brushes, inks, undo, this.eraserButton, clear, this.guideButton);
+    tools.append(weight, undo, this.eraserButton, clear, this.guideButton);
 
     const foot = el('footer', 'd-foot');
     this.hint.setAttribute('aria-live', 'polite');
@@ -276,8 +265,9 @@ export class DrawDialog {
   }
 
   private syncToggles(): void {
-    for (const { key, base } of BRUSHES) this.brushButtons.get(key)?.setAttribute('aria-pressed', String(base === this.base));
-    for (const [hex, b] of this.inkButtons) b.setAttribute('aria-pressed', String(hex === this.ink));
+    this.sizeInput.value = String(this.base);
+    // 拇指的直径跟着笔宽走，滑到哪一格一眼能看出笔有多粗。
+    this.dialog.style.setProperty('--w', `${Math.round(this.base)}px`);
     this.eraserButton.setAttribute('aria-pressed', String(this.erasing));
     this.guideButton.setAttribute('aria-pressed', String(this.guide));
     this.paper.classList.toggle('is-erasing', this.erasing);

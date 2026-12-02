@@ -148,15 +148,17 @@ async function openDialog(page, entry = '#draw-fish') {
   return rect;
 }
 
-/** 选笔（0 细 / 1 中 / 2 粗）。 */
+/** 调笔宽（2026-12-02 起只有一个滑杆：0 细 / 1 中 / 2 粗 → 2.5 / 5 / 9 px）。 */
 async function pickBrush(page, index) {
-  const ok = await page.evaluate((i) => {
-    const b = document.querySelectorAll('#draw-dialog .d-brush')[i];
-    if (!b) return false;
-    b.click();
+  const px = [2.5, 5, 9][index] ?? 4;
+  const ok = await page.evaluate((v) => {
+    const s = document.querySelector('#draw-dialog .d-size input[type=range]');
+    if (!s) return false;
+    s.value = String(v);
+    s.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
-  }, index);
-  if (!ok) throw new Error(`找不到第 ${index + 1} 支笔`);
+  }, px);
+  if (!ok) throw new Error('找不到笔宽滑杆');
   await sleep(60);
 }
 

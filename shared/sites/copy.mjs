@@ -269,12 +269,9 @@ const KOI = {
     previewAria: 'Preview of the koi',
     /** 对话框 × 关闭键的 aria-label（NFR-005）。 */
     close: 'Close',
-    brush: { thin: 'Thin', medium: 'Medium', thick: 'Thick' },
+    /** 一根笔宽滑杆的 aria-label / title（2026-12-02：水墨不要颜色，粗细改用滑杆）。 */
+    brush: { size: 'Stroke weight' },
     tool: { undo: 'Undo', clear: 'Clear', eraser: 'Erase', guide: 'Faint guide' },
-    /** 五个预设墨色的名字（色值见 KOI-DRAW-FISH-PRD FR-DRW-004）+ 自定义。 */
-    ink: {
-      pineSoot: 'Pine soot', cinnabar: 'Cinnabar', ochre: 'Ochre', indigo: 'Indigo', gamboge: 'Gamboge', custom: 'Custom',
-    },
     signPlaceholder: 'Sign it (optional)',
     namePlaceholder: 'Name it (optional)',
     submit: 'Into the pond',

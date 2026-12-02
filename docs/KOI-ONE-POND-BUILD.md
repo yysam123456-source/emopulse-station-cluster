@@ -128,7 +128,7 @@ Album 页底部的 credit 文案是 `Artwork / simulation: MoYu (YYTT20261026), 
 
 `shared/parts/koi-pond/index.ts` 的默认 `fps` 原样照抄上游 zz85 koi 的 8（版画式逐格），产品侧定为 60：`fps: Q.has('fps') ? num('fps', 60) : 60`。墨与纸本来就走满帧，这次把 pig 层（鱼、浮萍）的重绘门槛一起放开；`?fps=` 仍可回退到 `FPS_STEPS` 里的任意档。Garden 房间是 host 直通，本来就不读这个 fps，只在 `lod === 'low'` 时隔帧。
 
-实测（2026-12-02）：`verify:site` → `koi ready high 60.0`，`site-visual: PASS 49/49`；headed Edge 截图见 `docs/evidence/tmp-drawn/paper-60.png`。
+实测（2026-12-02）：`verify:site` → `koi ready high 60.0`，`site-visual: PASS 49/49`；headed Edge 截图见 `docs/evidence/koi-draw/2026-12-02-paper-60.jpg`。
 
 **② 画鱼按房间分流**
 
@@ -148,4 +148,35 @@ Album 页底部的 credit 文案是 `Artwork / simulation: MoYu (YYTT20261026), 
 - 乌龟尺寸 `(1.08 + rnd()*.14) * .95`（原 `*.8`）。
 - `LOTUS_PLANTS`：spring 4→7、summer 7→10、autumn 5→7 株，新株都用已有 sprite 类型并放在边缘（`|dx|` 72–96），不压鱼群。
 
-实测：headed Edge 1280×720 截 `docs/evidence/tmp-drawn/garden-life.png`（spring），三只乌龟同屏、左岸 8 片荷叶、岸边花与草更密；dock 九项 `[feed,cast,fish,draw,album,season,weather,night,sound]`。
+实测：headed Edge 1280×720 截 `docs/evidence/koi-draw/2026-12-02-garden-life.jpg`（spring），三只乌龟同屏、左岸 8 片荷叶、岸边花与草更密；dock 九项 `[feed,cast,fish,draw,album,season,weather,night,sound]`。
+
+## 7. 2026-12-02 第二轮三项调整
+
+**① Paper 的四季做出可见效果**
+
+原来切季只做两件事：`body.dataset.season = season` 与 `handle.stage.cue('season:xxx')`，而全站没有 `data-season` 的消费点，所以画面完全不动，只有左上角季节按钮换高亮。
+
+新增站点级 `sites/koi/paper-season.ts`（零件契约不动），三层信号：
+
+- **纸色**：一张 `mix-blend-mode: multiply` 的全屏淡色层，春 `#f6ecdc`、夏 `#ffffff`、秋 `#eaddc4`、冬 `#e4eef4`，1.5 s 过渡。墨接近黑，乘算后几乎不变——变的是纸，这正是水墨的四季。
+- **物候**：同一张 2D canvas 上的粒子。春 26 粒淡墨飞絮；夏 8 团水面光斑 + 7 粒浮萍墨点；秋 14 片墨叶斜落带叶脉；冬 70 粒雪（白点压一记淡墨影，否则落进白纸看不见）。切季时旧粒子 0.5 s 淡出、换池、0.7 s 淡入。
+- **节奏**：物候按 24 Hz 画（慢变量），光斑用预渲染柔光贴图；Garden 房间下整层 CSS 收掉且不再出帧。
+
+四张对比见 `docs/evidence/koi-draw/2026-12-02-paper-spring|summer|autumn|winter.jpg`。曾经给 canvas 加 `filter: contrast()` 表达「夏墨浓、冬墨枯」，实测 koi 从 55.8 掉到 33.4 fps，整条去掉——四季不拿静止帧换。
+
+**② 画笔去色 + 粗细粒度变细**
+
+- `sites/koi/draw-dialog.ts`：删除三档笔径（2 / 4 / 7）与五色墨盘 + 自定义取色，只留一根笔宽滑杆 `1.2–18 px`、`step 0.5`、默认 4；`--w` 同时驱动滑块拇指与右侧「笔尖预览」圆点直径。落笔色固定为 `INKS[0]`（松烟）。
+- `sites/koi/draw-ui.css`：删 `.d-brush` / `.d-ink` / `.d-custom` / `.d-group`，新增 `.d-size`（含 44 px 高的移动端行）与 `.d-size-tip`。
+- 文案：`draw.brush` 由 `{thin, medium, thick}` 收成 `{size}`，整个 `draw.ink` 块删除 → `COPY.koi` 叶子数 282 → **274**（draw 32 → 24），`docs/COPY-SITES.md` §8 与 `deliverables/koi-2026-12-01/copy-keys.md` 同步。
+
+**③ 青蛙放大、会跳、能跳上池心荷叶**
+
+- 尺寸：`Frog.size` `0.88 + rnd()*.26` → **`2.15 + rnd()*.3`**（页面上从 ~20 px 长到 ~65 px，能看清眼睛与蹼）。跳跃高度改为只跟跳距走（`clamp(d*.24, 22, 96) * scale`），不再乘 size。
+- 层级：青蛙原来画在 `surface`，而 `plants` 在其后，荷叶把整只盖住，只剩腿露在外面。改为 `air` 层（`LAYERS` 里在 `plants` 之后），青蛙作为水面实体压在荷叶之上；水色只染 38%，保住绿身黄眼。
+- 池心荷叶：新增 `LOTUS_CENTER`（四季各 3–5 张叶，夏天多一朵花），锚点 1:1 时 `(1280, 792)`、缩屏时底图 `(.5w, .55h)`，与池边那簇一起由 `plantAt()` 生成。
+- 落脚点：`frogHomeDefs = [...frogStoneDefs, ...lotusPerch]`，`lotusPerch` 按 `p.leaf && p.r > 30*scale` 筛（注意 `p.s` 是缩放比例、`p.r` 才是屏幕半径——按 `p.s` 筛会一张叶子都进不来），用屏幕坐标 + 第 5 位 `true` 标记；`Frog.at()` 据此分流，`emerge` / `choose` / `rest` 三条路径共用。
+- 实测：headed Edge 里 `frogs: [[rest,1,591,434,home 6], [rest,1,552,458,home 9]]`，home ≥ 5 全是荷叶；连续采样抓到 `leap` 帧（`docs/evidence/koi-draw/2026-12-02-garden-frog.jpg` 为落定帧）。
+
+**本轮门禁**：`tsc` 0 错；`koi-copy 28/28`、`koi-save-v2 74/74`、`koi-draw 46/46`、`koi-loop 59/59`、`koi-runtime-copy 23/23`；`site-build PASS 405/405`（键数减 8）、`site-dom 91/91`、`site-visual 49/49`（koi `ready high 55.8`，同机另有 Edge 占用）；koi 构建体积 **4,533,778 B**。
+

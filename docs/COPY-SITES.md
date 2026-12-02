@@ -445,7 +445,7 @@ export const UI = {
 } as const;
 
 // 每站三个入口（首屏三层 + 带走入口）
-// `/koi` 的完整键表（COPY.koi，282 叶）见 §8；这里只列首屏三层，键名是 paper.*
+// `/koi` 的完整键表（COPY.koi，274 叶）见 §8；这里只列首屏三层，键名是 paper.*
 export const ENTRY = {
   license:   { h1: 'License',  hook: 'A permit to simply be.',            cta: 'Stamp it' },
   hug:       { h1: 'Hug',      hook: 'Send a little warmth as a link.',   cta: 'Let it go' },
@@ -462,7 +462,7 @@ export const ENTRY = {
 >
 > **红线**：`/koi` 产物里 0 个 CJK 可见字符（先解 `\uXXXX` 再数）。所以本节每一行的英文值都是纯 ASCII——`·` `…` `“”` `—` `×` 一律不用；并列用 `, `，省略用 `...`。
 >
-> **结构**：`COPY.koi = { paper, garden, cast, album, draw, terms, firsts }`；键名 `<区>.<元素或用途>[.<状态>]`，小写 camelCase。共 **282** 个叶子键（paper 30 · garden 98 · cast 23 · album 22 · draw 32 · terms 58 · firsts 19）；`paper.cta` 是唯一的 `null`。
+> **结构**：`COPY.koi = { paper, garden, cast, album, draw, terms, firsts }`；键名 `<区>.<元素或用途>[.<状态>]`，小写 camelCase。共 **274** 个叶子键（paper 30 · garden 98 · cast 23 · album 22 · draw 24 · terms 58 · firsts 19）；`paper.cta` 是唯一的 `null`。
 >
 > **风格**：安静、短。按钮 ≤ 3 词，提示 ≤ 12 词，toast 一句一事；不用感叹号，不卖萌。Garden 的副题沿用 `/hug` `/still` 的口吻：陈述眼前的事，不劝、不承诺。英式拼写（watercolour / catalogue），与 §2 About 一致。「失败」不是玩法状态（没有倒计时、没有输、没有体力）；`failed` 只出现在真错误的提示里（启动、导入）。
 >
@@ -691,19 +691,11 @@ Paper 案上入口与画鱼对话框。提交校验只有两条（≥ 2 笔、�
 | `draw.paperAria` | `Drawing paper` | 画布纸面的 aria-label |
 | `draw.previewAria` | `Preview of the koi` | 预览小窗的 aria-label |
 | `draw.close` | `Close` | draw 对话框 × 关闭键的 aria-label |
-| `draw.brush.thin` | `Thin` | 笔三档按钮 |
-| `draw.brush.medium` | `Medium` | 笔三档按钮 |
-| `draw.brush.thick` | `Thick` | 笔三档按钮 |
+| `draw.brush.size` | `Stroke weight` | 笔宽滑杆 aria-label |
 | `draw.tool.undo` | `Undo` | 工具按钮 |
 | `draw.tool.clear` | `Clear` | 工具按钮 |
 | `draw.tool.eraser` | `Erase` | 工具按钮 |
 | `draw.tool.guide` | `Faint guide` | 「淡引导线」开关 |
-| `draw.ink.pineSoot` | `Pine soot` | 墨色圆点 aria-label |
-| `draw.ink.cinnabar` | `Cinnabar` | 墨色圆点 aria-label |
-| `draw.ink.ochre` | `Ochre` | 墨色圆点 aria-label |
-| `draw.ink.indigo` | `Indigo` | 墨色圆点 aria-label |
-| `draw.ink.gamboge` | `Gamboge` | 墨色圆点 aria-label |
-| `draw.ink.custom` | `Custom` | 自定义取色的 aria-label |
 | `draw.signPlaceholder` | `Sign it (optional)` | 署名输入框 placeholder |
 | `draw.namePlaceholder` | `Name it (optional)` | 名字输入框 placeholder |
 | `draw.submit` | `Into the pond` | 对话框主按钮（校验不过时 disabled） |

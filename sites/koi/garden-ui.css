@@ -152,6 +152,12 @@ body[data-room=garden] #paper-snow{display:none}
 #paper-snow i{position:absolute;top:-8vh;left:var(--x,50%);width:var(--s,4px);height:var(--s,4px);border-radius:50%;background:rgba(255,255,250,.88);box-shadow:0 0 5px rgba(255,255,255,.45);animation:snowfall var(--d,12s) linear infinite;animation-delay:var(--dl,0s);opacity:var(--o,.8)}
 @keyframes snowfall{0%{transform:translate3d(0,-10vh,0) rotate(0)}100%{transform:translate3d(var(--drift,3vw),112vh,0) rotate(180deg)}}
 
+/* Paper 四季（2026-12-02）：纸色乘算 + 物候层。墨是近黑的，乘上去几乎不变，变的是纸。 */
+#paper-season-tint{position:fixed;inset:0;z-index:2;pointer-events:none;background:#ffffff;mix-blend-mode:multiply;transition:background-color 1.5s ease,opacity .5s ease}
+#paper-season-motes{position:fixed;inset:0;z-index:3;pointer-events:none;transition:opacity .45s ease}
+body[data-room=garden] #paper-season-tint,
+body[data-room=garden] #paper-season-motes{opacity:0}
+
 /* Mobile: bottom-sheet panels, compact dock, no top-right status collision. */
 @media (max-width:760px){
   #garden-top{left:6vw;top:8vh;max-width:68vw}

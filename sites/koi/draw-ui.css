@@ -23,18 +23,21 @@
 #draw-dialog .d-field input:focus-visible{outline:2px solid #2c3d35;outline-offset:1px}
 
 #draw-dialog .d-tools{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 26px 4px}
-#draw-dialog .d-group{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
-#draw-dialog .d-group+.d-group{padding-left:14px;border-left:1px solid rgba(55,73,64,.14)}
-#draw-dialog .d-brush,#draw-dialog .d-tool,#draw-dialog .d-btn{appearance:none;border:1px solid rgba(55,73,64,.16);background:rgba(255,255,255,.3);color:rgba(38,51,45,.84);border-radius:999px;padding:.6em 1em;font:500 12px/1 ui-monospace,Menlo,"PingFang SC",monospace;letter-spacing:.04em;cursor:pointer;min-height:36px}
-#draw-dialog .d-brush[aria-pressed=true],#draw-dialog .d-tool[aria-pressed=true]{background:#2c3d35;color:#f6f2e4;border-color:#2c3d35}
-#draw-dialog .d-brush:focus-visible,#draw-dialog .d-tool:focus-visible,#draw-dialog .d-btn:focus-visible,#draw-dialog .d-ink:focus-visible{outline:2px solid #2c3d35;outline-offset:2px}
-#draw-dialog .d-brush:disabled,#draw-dialog .d-tool:disabled,#draw-dialog .d-btn:disabled{opacity:.45;cursor:default}
-#draw-dialog .d-ink{appearance:none;border:0;padding:0;width:24px;height:24px;min-height:0;border-radius:50%;background:var(--ink);box-shadow:inset 0 0 0 1px rgba(0,0,0,.14);cursor:pointer}
-#draw-dialog .d-ink[aria-pressed=true]{box-shadow:0 0 0 2px #f7f2df,0 0 0 4px #2c3d35,inset 0 0 0 1px rgba(0,0,0,.14)}
-#draw-dialog .d-custom{display:inline-flex;align-items:center;gap:6px;font:500 12px/1 ui-monospace,Menlo,"PingFang SC",monospace;color:rgba(38,51,45,.84);cursor:pointer}
-#draw-dialog .d-custom input{width:24px;height:24px;padding:0;border:0;border-radius:50%;background:transparent;cursor:pointer}
-#draw-dialog .d-custom input::-webkit-color-swatch-wrapper{padding:0}
-#draw-dialog .d-custom input::-webkit-color-swatch{border:1px solid rgba(0,0,0,.2);border-radius:50%}
+#draw-dialog .d-tool,#draw-dialog .d-btn{appearance:none;border:1px solid rgba(55,73,64,.16);background:rgba(255,255,255,.3);color:rgba(38,51,45,.84);border-radius:999px;padding:.6em 1em;font:500 12px/1 ui-monospace,Menlo,"PingFang SC",monospace;letter-spacing:.04em;cursor:pointer;min-height:36px}
+#draw-dialog .d-tool[aria-pressed=true]{background:#2c3d35;color:#f6f2e4;border-color:#2c3d35}
+#draw-dialog .d-tool:focus-visible,#draw-dialog .d-btn:focus-visible,#draw-dialog .d-size input:focus-visible{outline:2px solid #2c3d35;outline-offset:2px}
+#draw-dialog .d-tool:disabled,#draw-dialog .d-btn:disabled{opacity:.45;cursor:default}
+/* 笔宽滑杆：轨道左细右粗，拇指直径由 --w 驱动（draw-dialog.ts 每次拖动更新）。 */
+#draw-dialog .d-size{display:inline-flex;align-items:center;gap:10px;padding:.35em .9em;border:1px solid rgba(55,73,64,.16);border-radius:999px;background:rgba(255,255,255,.3);min-height:36px}
+#draw-dialog .d-size input{appearance:none;-webkit-appearance:none;width:150px;height:18px;background:transparent;cursor:pointer;margin:0}
+#draw-dialog .d-size input::-webkit-slider-runnable-track{height:2px;border-radius:2px;background:linear-gradient(90deg,rgba(44,61,53,.25),rgba(44,61,53,.6))}
+#draw-dialog .d-size input::-moz-range-track{height:2px;border-radius:2px;background:linear-gradient(90deg,rgba(44,61,53,.25),rgba(44,61,53,.6))}
+#draw-dialog .d-size input::-webkit-slider-thumb{-webkit-appearance:none;width:var(--w,4px);height:var(--w,4px);min-width:10px;min-height:10px;border-radius:50%;background:#2c3d35;box-shadow:0 0 0 1.5px #f7f2df;margin-top:calc((2px - max(var(--w,4px),10px)) / 2)}
+#draw-dialog .d-size input::-moz-range-thumb{width:var(--w,4px);height:var(--w,4px);min-width:10px;min-height:10px;border:0;border-radius:50%;background:#2c3d35;box-shadow:0 0 0 1.5px #f7f2df}
+#draw-dialog .d-size-min,#draw-dialog .d-size-max{width:2px;height:2px;border-radius:50%;background:rgba(44,61,53,.5);flex:none}
+#draw-dialog .d-size-max{width:6px;height:6px}
+/* 笔尖预览：直径就是当前下笔粗细，拖动滑杆时直观看到笔有多粗。 */
+#draw-dialog .d-size-tip{flex:none;width:var(--w,4px);height:var(--w,4px);min-width:2px;min-height:2px;border-radius:50%;background:#2c3d35;opacity:.92;box-shadow:0 0 0 .5px rgba(255,255,255,.55);transition:width .08s linear,height .08s linear}
 
 #draw-dialog .d-foot{display:flex;align-items:center;gap:14px;justify-content:space-between;flex-wrap:wrap;padding:14px 26px 24px;margin-top:auto}
 #draw-dialog .d-hint{margin:0;font:12px/1.4 ui-serif,Georgia,"Songti SC",serif;color:rgba(40,53,46,.7);min-height:1.4em;flex:1 1 200px}
@@ -53,7 +56,9 @@
   #draw-dialog .d-field{flex:1 1 120px}
   #draw-dialog .d-tools{position:sticky;bottom:56px;padding:10px 14px 4px;background:linear-gradient(0deg,rgba(232,228,210,.96),rgba(232,228,210,.8))}
   #draw-dialog .d-foot{position:sticky;bottom:0;padding:10px 14px 14px;background:rgba(232,228,210,.96)}
-  #draw-dialog .d-brush,#draw-dialog .d-tool,#draw-dialog .d-btn{min-height:44px}
+  #draw-dialog .d-tool,#draw-dialog .d-btn{min-height:44px}
+  #draw-dialog .d-size{min-height:44px;flex:1 1 100%}
+  #draw-dialog .d-size input{width:100%}
 }
 
 /* Dialog -> pond transition (design 2.2 / T20): the new koi flies from the dialog along a curve and lands with a
